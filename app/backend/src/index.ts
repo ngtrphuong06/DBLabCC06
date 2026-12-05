@@ -1,19 +1,33 @@
-import { cors } from '@elysiajs/cors';
-import { Elysia } from 'elysia';
-import { pool } from './config/db';
-import { errorHandler } from './middlewares/errorHandler';
-import { reportsRoutes } from './routes/reports.routes';
+import { cors } from "@elysiajs/cors";
+import { Elysia } from "elysia";
+import { pool } from "./config/db";
+import { toHttpError } from "./middlewares/errorHandler";
+import { metadataRoutes } from "./routes/metadata.routes";
+import { reportsRoutes } from "./routes/reports.routes";
+import { showtimesRoutes } from "./routes/showtimes.routes";
 
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(process.env.PORT ?? 5000);
 
-new Elysia()
-  .use(cors({ origin: process.env.CORS_ORIGIN ?? 'http://localhost:5173' }))
-  .use(errorHandler)
-  .get('/api/health', async () => {
-    await pool.query('SELECT 1');
-    return { status: 'ok' };
+const app = new Elysia()
+  .use(cors())
+  // Registered before the routes so it applies to all of them.
+  .onError({ as: "global" }, ({ code, error, set }) => {
+    if (code === "NOT_FOUND") {
+      set.status = 404;
+      return { message: "Route not found" };
+    }
+    const { status, message } = toHttpError(error);
+    set.status = status;
+    return { message };
   })
+  .get("/api/health", async () => {
+    await pool.query("SELECT 1");
+    return { status: "ok", database: process.env.DB_NAME ?? "cgv_booking_system" };
+  })
+  .use(metadataRoutes)
+  .use(showtimesRoutes)
+  // Other groups: add their route plugins here (e.g. reportsRoutes).
   .use(reportsRoutes)
   .listen(port);
 
-console.log(`API running at http://localhost:${port}`);
+console.log(`Backend running at http://localhost:${app.server?.port}/api`);

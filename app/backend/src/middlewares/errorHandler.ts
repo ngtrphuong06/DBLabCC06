@@ -1,71 +1,45 @@
-import { Elysia } from 'elysia';
+// Turns every error into { message } JSON with a fitting HTTP status, so the
+// frontend can show the exact reason (e.g. the text of a stored-procedure SIGNAL).
 
-// Error thrown by our own code for invalid request data (HTTP 400).
-export class HttpError extends Error {
-  status: number;
-
-  constructor(status: number, message: string) {
+export class AppError extends Error {
+  constructor(public status: number, message: string) {
     super(message);
-    this.status = status;
   }
 }
 
-interface MysqlError extends Error {
-  errno: number;
-  code?: string;
-  sqlState?: string;
-  sqlMessage: string;
+type MysqlError = Error & { errno?: number; code?: string; sqlMessage?: string };
+
+export function toHttpError(error: unknown): { status: number; message: string } {
+  if (error instanceof AppError) {
+    return { status: error.status, message: error.message };
+  }
+
+  const e = error as MysqlError;
+
+  switch (e.errno) {
+    // SIGNAL SQLSTATE '45000' from our procedures / triggers: business-rule violation
+    case 1644:
+      return { status: 400, message: e.sqlMessage ?? e.message };
+    // CHECK constraint violated
+    case 3819:
+      return { status: 400, message: `Invalid value: ${e.sqlMessage ?? e.message}` };
+    // UNIQUE / PRIMARY KEY duplicate
+    case 1062:
+      return { status: 409, message: `Already exists: ${e.sqlMessage ?? e.message}` };
+    // Foreign key: parent row still referenced / child points to nothing
+    case 1451:
+      return { status: 409, message: "This record is still used by other data and cannot be changed or deleted." };
+    case 1452:
+      return { status: 400, message: "A referenced record (movie, room, ...) does not exist." };
+  }
+
+  if (e.code === "ECONNREFUSED") {
+    return { status: 503, message: "Cannot reach MySQL on 127.0.0.1:3306. Is the MySQL80 service running?" };
+  }
+  if (e.code === "ER_ACCESS_DENIED_ERROR") {
+    return { status: 503, message: "MySQL refused the login. Check DB_USER / DB_PASSWORD in app/backend/.env." };
+  }
+
+  console.error(error);
+  return { status: 500, message: "Unexpected server error. See the backend console for details." };
 }
-
-function isMysqlError(error: unknown): error is MysqlError {
-  return typeof error === 'object' && error !== null && 'errno' in error && 'sqlMessage' in error;
-}
-
-// 1644 = SIGNAL SQLSTATE '45000' (business rule / input validation in a trigger, procedure or function)
-// 3819 = CHECK constraint violated, 1048 = NOT NULL, 1406 = data too long, 1264 = out of range, 1366 = incorrect value
-const BAD_REQUEST_ERRNOS = new Set([1644, 3819, 1048, 1406, 1264, 1366]);
-// 1062 = UNIQUE / PRIMARY KEY duplicate, 1451 = row is referenced by a FK, 1452 = referenced row does not exist
-const CONFLICT_ERRNOS = new Set([1062, 1451, 1452]);
-
-function fail(code: string, message: string, errno?: number) {
-  return { success: false, error: { code, message, errno } };
-}
-
-// Registered with `as: 'global'` so it also covers routes defined in other plugins.
-export const errorHandler = new Elysia({ name: 'error-handler' }).onError(
-  { as: 'global' },
-  ({ code, error, set }) => {
-    if (code === 'NOT_FOUND') {
-      set.status = 404;
-      return fail('NOT_FOUND', 'Route not found.');
-    }
-
-    if (error instanceof HttpError) {
-      set.status = error.status;
-      return fail('VALIDATION_ERROR', error.message);
-    }
-
-    if (isMysqlError(error)) {
-      if (BAD_REQUEST_ERRNOS.has(error.errno)) {
-        set.status = 400;
-        // For errno 1644 this is exactly the MESSAGE_TEXT written in the SIGNAL statement
-        return fail(
-          error.errno === 1644 ? 'BUSINESS_RULE_VIOLATION' : 'CONSTRAINT_VIOLATION',
-          error.sqlMessage,
-          error.errno,
-        );
-      }
-      if (CONFLICT_ERRNOS.has(error.errno)) {
-        set.status = 409;
-        return fail('CONFLICT', error.sqlMessage, error.errno);
-      }
-      console.error('[mysql]', error.errno, error.sqlMessage);
-      set.status = 500;
-      return fail('DATABASE_ERROR', 'Unexpected database error. See the server log.', error.errno);
-    }
-
-    console.error('[server]', error);
-    set.status = 500;
-    return fail('INTERNAL_ERROR', 'Unexpected server error.');
-  },
-);
