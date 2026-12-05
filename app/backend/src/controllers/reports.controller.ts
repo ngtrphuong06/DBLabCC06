@@ -1,6 +1,6 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../config/db';
-import { HttpError } from '../middlewares/errorHandler';
+import { AppError } from '../middlewares/errorHandler';
 
 type QueryParams = Record<string, string | undefined>;
 
@@ -16,7 +16,7 @@ function toNullableInt(value: unknown, field: string): number | null {
   const text = toNullableString(typeof value === 'number' ? String(value) : value);
   if (text === null) return null;
   const parsed = Number(text);
-  if (!Number.isInteger(parsed)) throw new HttpError(400, `${field} must be an integer.`);
+  if (!Number.isInteger(parsed)) throw new AppError(400, `${field} must be an integer.`);
   return parsed;
 }
 
@@ -24,7 +24,7 @@ function toNullableNumber(value: unknown, field: string): number | null {
   const text = toNullableString(value);
   if (text === null) return null;
   const parsed = Number(text);
-  if (Number.isNaN(parsed)) throw new HttpError(400, `${field} must be a number.`);
+  if (Number.isNaN(parsed)) throw new AppError(400, `${field} must be a number.`);
   return parsed;
 }
 
@@ -51,7 +51,7 @@ export async function getCustomerSpending(query: QueryParams) {
   const minSpending = toNullableNumber(query.minSpending, 'Minimum spending');
   const sortOrder = toNullableString(query.sortOrder)?.toUpperCase() ?? null;
   if (sortOrder !== null && sortOrder !== 'ASC' && sortOrder !== 'DESC') {
-    throw new HttpError(400, 'Sort order must be ASC or DESC.');
+    throw new AppError(400, 'Sort order must be ASC or DESC.');
   }
 
   // CALL returns [resultSetRows, okPacket]; the report rows are the first element
@@ -62,13 +62,21 @@ export async function getCustomerSpending(query: QueryParams) {
     minSpending,
     sortOrder,
   ]);
-  return { success: true, data: results[0] ?? [] };
+  // The shared pool returns DECIMAL / aggregates as strings, so convert the numeric columns here
+  const reportRows = results[0] ?? [];
+  const data = reportRows.map((row) => ({
+    ...row,
+    booking_count: Number(row.booking_count),
+    total_spent: Number(row.total_spent),
+    avg_booking_value: Number(row.avg_booking_value),
+  }));
+  return { success: true, data };
 }
 
 // Section 2.4 - function 1
 export async function getBookingPoints(rawBookingId: string) {
   const bookingId = toNullableInt(rawBookingId, 'Booking ID');
-  if (bookingId === null) throw new HttpError(400, 'Booking ID is required.');
+  if (bookingId === null) throw new AppError(400, 'Booking ID is required.');
 
   const [rows] = await pool.query<RowDataPacket[]>('SELECT fn_calc_booking_points(?) AS points', [bookingId]);
   return { success: true, data: { bookingId, points: Number(rows[0]?.points ?? 0) } };

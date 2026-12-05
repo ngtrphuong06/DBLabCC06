@@ -3,8 +3,7 @@
 -- Run order: DDL (B, A, C) -> triggers -> routines -> seed B -> seed A (this file) -> seed C
 --
 -- CONTRACT with the Group B seed (these rows must already exist):
---   Cinema.cinema_name : 'CGV Su Van Hanh', 'CGV Aeon Tan Phu', 'CGV Crescent Mall',
---                        'CGV Thao Dien Pearl', 'CGV Vincom Thu Duc'
+--   Cinema.cinema_name : CGV Landmark 81, CGV Crescent Mall, CGV Aeon Tân Phú, CGV Vincom Bà Triệu, CGV Vincom Đà Nẵng
 --   Movie.movie_id     : 1 .. 8
 --
 -- Notes:
@@ -69,13 +68,13 @@ VALUES ('General',   5.00, 3.00, 'AC0004', 'U22');
 INSERT INTO Customer
     (account_id, date_of_birth, gender, region, current_year_spending, expected_points, current_points, tier_name, favorite_cinema_name)
 VALUES
-('AC0006', '2008-05-14', 'Male',   'Ho Chi Minh', 0.00,  0,   0, 'U22',      'CGV Su Van Hanh'),
-('AC0007', '1999-03-22', 'Female', 'Ho Chi Minh', 0.00,  5,  20, 'General',  'CGV Aeon Tan Phu'),
-('AC0008', '2005-11-02', 'Female', 'Binh Duong',  0.00,  0,  37, 'U22',      'CGV Vincom Thu Duc'),
+('AC0006', '2008-05-14', 'Male',   'Ho Chi Minh', 0.00,  0,   0, 'U22',      'CGV Landmark 81'),
+('AC0007', '1999-03-22', 'Female', 'Ho Chi Minh', 0.00,  5,  20, 'General',  'CGV Aeon Tân Phú'),
+('AC0008', '2005-11-02', 'Female', 'Binh Duong',  0.00,  0,  37, 'U22',      'CGV Landmark 81'),
 ('AC0009', '1995-07-30', 'Male',   'Ho Chi Minh', 0.00,  0,  93, 'Elite',    'CGV Crescent Mall'),
-('AC0010', '1990-01-18', 'Female', 'Ho Chi Minh', 0.00, 14, 135, 'CGV VIP',  'CGV Thao Dien Pearl'),
-('AC0011', '1988-09-09', 'Male',   'Dong Nai',    0.00,  0, 120, 'CGV VVIP', 'CGV Su Van Hanh'),
-('AC0012', '2007-12-25', 'Female', 'Ho Chi Minh', 0.00,  0,   0, 'U22',      'CGV Aeon Tan Phu'),
+('AC0010', '1990-01-18', 'Female', 'Ho Chi Minh', 0.00, 14, 135, 'CGV VIP',  'CGV Vincom Bà Triệu'),
+('AC0011', '1988-09-09', 'Male',   'Dong Nai',    0.00,  0, 120, 'CGV VVIP', 'CGV Vincom Đà Nẵng'),
+('AC0012', '2007-12-25', 'Female', 'Ho Chi Minh', 0.00,  0,   0, 'U22',      'CGV Aeon Tân Phú'),
 ('AC0013', '1985-04-04', 'Male',   'Long An',     0.00,  0,   0, 'General',  'CGV Crescent Mall');
 
 -- ----------------------------------------------------------
@@ -104,6 +103,6 @@ INSERT INTO Wishlist (account_id, movie_id) VALUES
 ('AC0008', 5),
 ('AC0009', 1),
 ('AC0010', 6),
-('AC0011', 7),
-('AC0012', 8),
+('AC0011', 3),
+('AC0012', 4),
 ('AC0013', 2);

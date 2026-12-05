@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api',
+  baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:5000/api',
 });
 
 export interface CustomerSpendingRow {
@@ -49,8 +49,10 @@ interface ApiResponse<T> {
 // MESSAGE_TEXT of the SIGNAL statement (or the MySQL constraint message).
 export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { error?: { message?: string } } | undefined;
-    if (data?.error?.message) return data.error.message;
+    // The backend answers { message } (shared error handler of the project)
+    const data = error.response?.data as { message?: string; error?: { message?: string } } | undefined;
+    const message = data?.message ?? data?.error?.message;
+    if (message) return message;
     if (!error.response) return 'Cannot reach the server. Is the backend running?';
     return error.message;
   }
