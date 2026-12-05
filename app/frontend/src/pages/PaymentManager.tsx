@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
+import { errorMessage } from "../services/api";
 import {
   bookingApi,
   paymentApi,
-  errorMessage,
   type BookingSummary,
   type PaymentRecord,
-} from "../services/api";
+} from "../services/groupCApi";
 
 export default function PaymentManager() {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
