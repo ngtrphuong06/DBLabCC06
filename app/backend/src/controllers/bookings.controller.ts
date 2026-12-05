@@ -105,8 +105,8 @@ export const getBookingDetail = async ({ params }: { params: { id: string } }) =
   return { data: { booking, tickets, combos, payments } };
 };
 
-export const getShowtimeSeatMap = async ({ params }: { params: { showtimeId: string } }) => {
-  const showtimeId = Number(params.showtimeId);
+export const getShowtimeSeatMap = async ({ params }: { params: { id: string } }) => {
+  const showtimeId = Number(params.id);
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT
        seat.room_id,
@@ -150,8 +150,11 @@ export const createFullBooking = async ({ body }: { body: any }) => {
       Number(showtime_id),
       booking_datetime || null,
     ]);
-    const [[idRow]] = await conn.query<RowDataPacket[]>("SELECT @new_booking_id AS booking_id");
-    const bookingId = idRow.booking_id;
+    const [idRows] = await conn.query<RowDataPacket[]>("SELECT @new_booking_id AS booking_id");
+    const bookingId = idRows[0]?.booking_id;
+    if (!bookingId) {
+      throw new Error("Failed to retrieve newly created booking_id");
+    }
 
     for (const s of seats) {
       await conn.query("CALL sp_add_booking_ticket(?, ?, ?, ?, ?)", [
