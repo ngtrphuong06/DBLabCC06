@@ -32,7 +32,7 @@ export const groupCRoutes = new Elysia({ prefix: "/api" })
   // Bookings & Tickets
   .get("/bookings", getBookings)
   .get("/bookings/:id", getBookingDetail)
-  .get("/showtimes/:showtimeId/seats", getShowtimeSeatMap)
+  .get("/showtimes/:id/seats", getShowtimeSeatMap)
   .post("/bookings", createFullBooking)
   .patch("/bookings/:id/voucher", applyVoucherToBooking)
   .patch("/tickets/:ticketId/cancel", cancelTicket)
