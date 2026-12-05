@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import CustomerReportPage from './pages/CustomerReportPage';
 import ShowtimeManager from './pages/ShowtimeManager';
+import BookingManager from './pages/BookingManager';
+import PaymentManager from './pages/PaymentManager';
+import ComboManager from './pages/ComboManager';
+import VoucherManager from './pages/VoucherManager';
 
-type Tab = 'reports' | 'showtimes';
+type Tab = 'reports' | 'showtimes' | 'bookings' | 'payments' | 'combos' | 'vouchers';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<Tab>('showtimes');
@@ -13,6 +17,7 @@ export function App() {
         style={{
           display: 'flex',
           alignItems: 'center',
+          flexWrap: 'wrap',
           gap: 10,
           padding: '12px 24px',
           backgroundColor: '#111827',
@@ -50,10 +55,70 @@ export function App() {
         >
           Customer Reports (3.3)
         </button>
+        <button
+          onClick={() => setActiveTab('bookings')}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: activeTab === 'bookings' ? '#dc2626' : '#374151',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 6,
+            cursor: 'pointer',
+            fontWeight: 600,
+          }}
+        >
+          Booking & Tickets
+        </button>
+        <button
+          onClick={() => setActiveTab('payments')}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: activeTab === 'payments' ? '#dc2626' : '#374151',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 6,
+            cursor: 'pointer',
+            fontWeight: 600,
+          }}
+        >
+          Payments
+        </button>
+        <button
+          onClick={() => setActiveTab('combos')}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: activeTab === 'combos' ? '#dc2626' : '#374151',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 6,
+            cursor: 'pointer',
+            fontWeight: 600,
+          }}
+        >
+          Combos
+        </button>
+        <button
+          onClick={() => setActiveTab('vouchers')}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: activeTab === 'vouchers' ? '#dc2626' : '#374151',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 6,
+            cursor: 'pointer',
+            fontWeight: 600,
+          }}
+        >
+          Vouchers
+        </button>
       </nav>
 
       {activeTab === 'showtimes' && <ShowtimeManager />}
       {activeTab === 'reports' && <CustomerReportPage />}
+      {activeTab === 'bookings' && <BookingManager />}
+      {activeTab === 'payments' && <PaymentManager />}
+      {activeTab === 'combos' && <ComboManager />}
+      {activeTab === 'vouchers' && <VoucherManager />}
     </div>
   );
 }
