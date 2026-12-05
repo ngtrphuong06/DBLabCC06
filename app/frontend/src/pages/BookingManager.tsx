@@ -1,17 +1,15 @@
 import React, { useEffect, useState } from "react";
+import { showtimeApi, errorMessage, type Showtime } from "../services/api";
 import {
-  metadataApi,
-  showtimeApi,
+  groupCMetadataApi,
   comboApi,
   bookingApi,
-  errorMessage,
   type BookingSummary,
   type BookingDetailResponse,
   type ComboItem,
   type SeatMapItem,
-  type Showtime,
   type CustomerOption,
-} from "../services/api";
+} from "../services/groupCApi";
 
 const SEAT_PRICES: Record<string, number> = {
   Standard: 90000,
