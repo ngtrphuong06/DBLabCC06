@@ -178,10 +178,24 @@ CREATE PROCEDURE sp_add_booking_ticket(
     IN p_price       DECIMAL(12, 2)
 )
 BEGIN
-    DECLARE v_qr VARCHAR(100);
-    SET v_qr = CONCAT('QR_', p_booking_id, '_', p_room_id, '_', p_seat_row, p_seat_number, '_', UNIX_TIMESTAMP());
+    DECLARE v_qr         VARCHAR(100);
+    DECLARE v_start_time DATETIME;
 
-    -- Trigger RB3 (đúng phòng, ghế Available), RB4 (không trùng ghế), RB5 (tính lại total_amount) sẽ chạy tự động
+    SELECT s.start_time INTO v_start_time
+    FROM Booking b
+    JOIN Showtime s ON b.showtime_id = s.showtime_id
+    WHERE b.booking_id = p_booking_id;
+
+    IF v_start_time IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Booking not found: no booking has the given ID.';
+    END IF;
+
+    IF v_start_time <= NOW() THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Booking violation: cannot add tickets to a showtime that has already started.';
+    END IF;
+
+    SET v_qr = CONCAT('QR_', p_booking_id, '_', p_room_id, '_', UPPER(TRIM(p_seat_row)), p_seat_number, '_', UUID_SHORT());
+
     INSERT INTO Ticket (price, qr_code, status, booking_id, room_id, seat_row, seat_number)
     VALUES (p_price, v_qr, 'Valid', p_booking_id, p_room_id, UPPER(TRIM(p_seat_row)), p_seat_number);
 END$$
@@ -219,7 +233,6 @@ CREATE PROCEDURE sp_apply_booking_voucher(
     IN p_voucher_code VARCHAR(30)
 )
 BEGIN
-    -- Trigger RB7 (hạn dùng, chủ sở hữu, min_order_value) và RB5 (trừ giảm giá) tự kích hoạt
     UPDATE Booking
     SET voucher_code = NULLIF(UPPER(TRIM(p_voucher_code)), '')
     WHERE booking_id = p_booking_id;
@@ -227,11 +240,32 @@ END$$
 
 CREATE PROCEDURE sp_cancel_ticket(IN p_ticket_id INT)
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM Ticket WHERE ticket_id = p_ticket_id) THEN
+    DECLARE v_status     VARCHAR(20);
+    DECLARE v_start_time DATETIME;
+
+    SELECT t.status, s.start_time
+    INTO v_status, v_start_time
+    FROM Ticket t
+    JOIN Booking b ON t.booking_id = b.booking_id
+    JOIN Showtime s ON b.showtime_id = s.showtime_id
+    WHERE t.ticket_id = p_ticket_id;
+
+    IF v_status IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ticket not found: no ticket has the given ID.';
     END IF;
 
-    -- Đổi trạng thái sang Cancelled để nhả ghế (RB4) và tự trừ lại total_amount (RB5)
+    IF v_status = 'Used' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ticket violation: cannot cancel a ticket that has already been used.';
+    END IF;
+
+    IF v_status = 'Cancelled' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ticket violation: ticket is already cancelled.';
+    END IF;
+
+    IF v_start_time <= NOW() THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ticket violation: cannot cancel a ticket after the showtime has started.';
+    END IF;
+
     UPDATE Ticket
     SET status = 'Cancelled'
     WHERE ticket_id = p_ticket_id;
@@ -245,14 +279,11 @@ CREATE PROCEDURE sp_insert_payment(
     IN p_amount           DECIMAL(12, 2),
     IN p_payment_type     VARCHAR(20),
     IN p_transaction_code VARCHAR(100),
-    -- Credit Card
     IN p_card_number      VARCHAR(25),
     IN p_card_holder_name VARCHAR(100),
     IN p_bank_name        VARCHAR(100),
-    -- E-Wallet
     IN p_wallet_provider  VARCHAR(50),
     IN p_phone_number     VARCHAR(15),
-    -- CGV Giftcard
     IN p_cgv_giftcard_id  VARCHAR(30)
 )
 BEGIN
@@ -263,49 +294,89 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: payment amount must be greater than 0.';
     END IF;
 
+    IF p_payment_type = 'Credit_Card' THEN
+        IF NULLIF(TRIM(p_card_number), '') IS NULL
+           OR NULLIF(TRIM(p_card_holder_name), '') IS NULL
+           OR NULLIF(TRIM(p_bank_name), '') IS NULL THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: card number, cardholder name, and bank are required.';
+        END IF;
+    ELSEIF p_payment_type = 'E_Wallet' THEN
+        IF NULLIF(TRIM(p_wallet_provider), '') IS NULL
+           OR NULLIF(TRIM(p_phone_number), '') IS NULL THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: e-wallet provider and phone number are required.';
+        END IF;
+    ELSEIF p_payment_type = 'CGV_Giftcard' THEN
+        IF NULLIF(TRIM(p_cgv_giftcard_id), '') IS NULL THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: CGV Giftcard code is required.';
+        END IF;
+    ELSE
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: unsupported payment method.';
+    END IF;
+
     SET v_tx_code = COALESCE(NULLIF(TRIM(p_transaction_code), ''), CONCAT('TXN_', p_booking_id, '_', UNIX_TIMESTAMP(), '_', FLOOR(RAND() * 1000)));
 
-    -- Trigger RB6 (trg_payment_check_not_exceed_ins) sẽ chặn nếu vượt quá Booking.total_amount
     INSERT INTO Payment (booking_id, amount, payment_time, transaction_code, payment_status, payment_type)
     VALUES (p_booking_id, p_amount, NOW(), v_tx_code, 'Success', p_payment_type);
 
     SET v_payment_id = LAST_INSERT_ID();
 
     IF p_payment_type = 'Credit_Card' THEN
-        IF p_card_number IS NULL OR p_card_holder_name IS NULL OR p_bank_name IS NULL THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: card number, cardholder name, and bank are required.';
-        END IF;
         INSERT INTO Credit_card_payment (payment_id, card_number, card_holder_name, bank_name)
         VALUES (v_payment_id, TRIM(p_card_number), TRIM(p_card_holder_name), TRIM(p_bank_name));
-
     ELSEIF p_payment_type = 'E_Wallet' THEN
-        IF p_wallet_provider IS NULL OR p_phone_number IS NULL THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: e-wallet provider and phone number are required.';
-        END IF;
         INSERT INTO E_wallet_payment (payment_id, wallet_provider, phone_number)
         VALUES (v_payment_id, TRIM(p_wallet_provider), TRIM(p_phone_number));
-
     ELSEIF p_payment_type = 'CGV_Giftcard' THEN
-        IF p_cgv_giftcard_id IS NULL THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: CGV Giftcard code is required.';
-        END IF;
         INSERT INTO CGV_giftcard_payment (payment_id, cgv_giftcard_id, balance_used)
         VALUES (v_payment_id, TRIM(p_cgv_giftcard_id), p_amount);
-    ELSE
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: unsupported payment method.';
     END IF;
 END$$
 
 CREATE PROCEDURE sp_refund_payment(IN p_payment_id INT)
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM Payment WHERE payment_id = p_payment_id) THEN
+    DECLARE v_booking_id   INT;
+    DECLARE v_amount       DECIMAL(12, 2);
+    DECLARE v_status       VARCHAR(20);
+    DECLARE v_payment_type VARCHAR(20);
+    DECLARE v_refund_id    INT;
+    DECLARE v_refund_code  VARCHAR(100);
+
+    SELECT booking_id, amount, payment_status, payment_type
+    INTO v_booking_id, v_amount, v_status, v_payment_type
+    FROM Payment
+    WHERE payment_id = p_payment_id;
+
+    IF v_booking_id IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Payment not found: no payment has the given ID.';
     END IF;
 
-    -- Theo RB6: Hoàn tiền chỉ đổi payment_status = 'Refunded', giữ nguyên amount
-    UPDATE Payment
-    SET payment_status = 'Refunded'
-    WHERE payment_id = p_payment_id;
+    IF v_status = 'Refunded' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'RB6 violation: Cannot refund a payment that is already a refund record.';
+    END IF;
+
+    SET v_refund_code = CONCAT('REF_', p_payment_id, '_', UNIX_TIMESTAMP(), '_', FLOOR(RAND() * 1000));
+
+    INSERT INTO Payment (booking_id, amount, payment_time, transaction_code, payment_status, payment_type)
+    VALUES (v_booking_id, v_amount, NOW(), v_refund_code, 'Refunded', v_payment_type);
+
+    SET v_refund_id = LAST_INSERT_ID();
+
+    IF v_payment_type = 'Credit_Card' THEN
+        INSERT INTO Credit_card_payment (payment_id, card_number, card_holder_name, bank_name)
+        SELECT v_refund_id, card_number, card_holder_name, bank_name
+        FROM Credit_card_payment
+        WHERE payment_id = p_payment_id;
+    ELSEIF v_payment_type = 'E_Wallet' THEN
+        INSERT INTO E_wallet_payment (payment_id, wallet_provider, phone_number)
+        SELECT v_refund_id, wallet_provider, phone_number
+        FROM E_wallet_payment
+        WHERE payment_id = p_payment_id;
+    ELSEIF v_payment_type = 'CGV_Giftcard' THEN
+        INSERT INTO CGV_giftcard_payment (payment_id, cgv_giftcard_id, balance_used)
+        SELECT v_refund_id, cgv_giftcard_id, v_amount
+        FROM CGV_giftcard_payment
+        WHERE payment_id = p_payment_id;
+    END IF;
 END$$
 
 DELIMITER ;
