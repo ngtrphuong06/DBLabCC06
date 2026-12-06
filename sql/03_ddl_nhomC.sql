@@ -46,8 +46,6 @@ CREATE TABLE Booking (
     CONSTRAINT chk_booking_total_amount
         CHECK (total_amount >= 0)
 );
-
--- 3. Bảng Ticket (RB15: giá vé >= 0, trạng thái hợp lệ)
 CREATE TABLE Ticket (
     ticket_id           INT             AUTO_INCREMENT PRIMARY KEY,
     price               DECIMAL(12, 2)  NOT NULL,
@@ -55,7 +53,7 @@ CREATE TABLE Ticket (
     status              ENUM('Valid', 'Used', 'Cancelled') NOT NULL DEFAULT 'Valid',
     booking_id          INT             NOT NULL,
     room_id             INT             NOT NULL,
-    seat_row            VARCHAR(5)      NOT NULL,
+    seat_row            CHAR(1)         NOT NULL,
     seat_number         INT             NOT NULL,
     CONSTRAINT fk_ticket_booking
         FOREIGN KEY (booking_id) REFERENCES Booking(booking_id)
