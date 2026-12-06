@@ -40,7 +40,7 @@ export function App() {
             fontWeight: 600,
           }}
         >
-          Showtimes (3.1 &amp; 3.2)
+          Showtimes (3.1)
         </button>
         <button
           onClick={() => setActiveTab('reports')}
@@ -68,7 +68,7 @@ export function App() {
             fontWeight: 600,
           }}
         >
-          Booking & Tickets
+          Booking & Tickets (3.2)
         </button>
         <button
           onClick={() => setActiveTab('payments')}
