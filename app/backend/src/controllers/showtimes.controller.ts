@@ -57,9 +57,15 @@ function toId(value: unknown, field: string): number | null {
   return n;
 }
 
-function toText(value: unknown): string | null {
+function toText(value: unknown, field: string, maxLen: number): string | null {
   if (value === null || value === undefined) return null;
-  return String(value);
+  if (typeof value !== "string") {
+    throw new AppError(400, `${field} must be text`);
+  }
+  if (value.trim().length > maxLen) {
+    throw new AppError(400, `${field} must be at most ${maxLen} characters`);
+  }
+  return value;
 }
 
 export interface ShowtimeRow {
@@ -121,8 +127,8 @@ export function parseShowtimeInput(body: unknown): ShowtimeInput {
     room_id: toId(b.room_id, "room_id"),
     start_time: toMysqlDatetime(b.start_time, "start_time"),
     end_time: toMysqlDatetime(b.end_time, "end_time"),
-    presentation_format: toText(b.presentation_format),
-    subtitle_option: toText(b.subtitle_option),
+    presentation_format: toText(b.presentation_format, "presentation_format", 30),
+    subtitle_option: toText(b.subtitle_option, "subtitle_option", 50),
   };
 }
 

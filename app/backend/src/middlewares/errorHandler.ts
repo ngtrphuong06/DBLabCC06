@@ -30,7 +30,13 @@ export function toHttpError(error: unknown): { status: number; message: string }
     case 1451:
       return { status: 409, message: "This record is still used by other data and cannot be changed or deleted." };
     case 1452:
-      return { status: 400, message: "A referenced record (movie, room, ...) does not exist." };
+      return { status: 400, message: "A referenced record does not exist." };
+    // Value exceeds VARCHAR/CHAR column length
+    case 1406:
+      return { status: 400, message: `Value is too long: ${e.sqlMessage ?? e.message}` };
+    // Invalid ENUM / truncated column value
+    case 1265:
+      return { status: 400, message: `Invalid option or value: ${e.sqlMessage ?? e.message}` };
   }
 
   if (e.code === "ECONNREFUSED") {

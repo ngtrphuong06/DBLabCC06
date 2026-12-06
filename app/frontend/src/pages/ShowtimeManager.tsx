@@ -316,7 +316,7 @@ export default function ShowtimeManager() {
                 <optgroup key={cinema} label={cinema}>
                   {list.map((r) => (
                     <option key={r.room_id} value={r.room_id}>
-                      {r.room_name} · {r.room_type} · {r.capacity} seats
+                      {r.cinema_name} · {r.room_name} · {r.room_type} · {r.capacity} seats
                     </option>
                   ))}
                 </optgroup>
@@ -353,7 +353,7 @@ export default function ShowtimeManager() {
           <div className="row2">
             <label>
               Presentation format
-              <input list="format-options" value={form.format} onChange={(e) => setField("format", e.target.value)} className={formErrors.format ? "invalid" : ""} placeholder="2D" />
+              <input list="format-options" maxLength={30} value={form.format} onChange={(e) => setField("format", e.target.value)} className={formErrors.format ? "invalid" : ""} placeholder="2D" />
               <datalist id="format-options">
                 {formatSuggestions(selectedRoom?.room_type).map((f) => (
                   <option key={f} value={f} />
@@ -363,7 +363,7 @@ export default function ShowtimeManager() {
             </label>
             <label>
               Subtitle option <span className="muted">(optional)</span>
-              <input list="subtitle-options" value={form.subtitle} onChange={(e) => setField("subtitle", e.target.value)} placeholder="None" />
+              <input list="subtitle-options" maxLength={50} value={form.subtitle} onChange={(e) => setField("subtitle", e.target.value)} placeholder="None" />
               <datalist id="subtitle-options">
                 {SUBTITLE_OPTIONS.map((s) => (
                   <option key={s} value={s} />
