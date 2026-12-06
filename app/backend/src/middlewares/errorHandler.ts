@@ -6,13 +6,17 @@ export class AppError extends Error {
     super(message);
   }
 }
-
 type MysqlError = Error & { errno?: number; code?: string; sqlMessage?: string };
 
 export function toHttpError(error: unknown): { status: number; message: string } {
   if (error instanceof AppError) {
     return { status: error.status, message: error.message };
   }
+const customStatus = (error as { statusCode?: unknown })?.statusCode;
+  if (typeof customStatus === "number" && Number.isInteger(customStatus) && customStatus >= 400 && customStatus < 600) {
+    const msg = error instanceof Error ? error.message : "Request failed.";
+    return { status: customStatus, message: msg };
+}
 
   const e = error as MysqlError;
 
