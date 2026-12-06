@@ -370,9 +370,9 @@ BEGIN
     WHERE booking_id = NEW.booking_id;
 
     IF NEW.payment_status = 'Refunded' THEN
-        IF NEW.amount > v_success_paid THEN
+        IF NEW.amount <= 0 OR NEW.amount > v_success_paid OR (v_net_paid - NEW.amount) < 0 THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Payment violation: Refund amount exceeds total successful payments.';
+            SET MESSAGE_TEXT = 'Payment violation: Refund amount exceeds total successful payments or remaining net paid.';
         END IF;
         SET v_delta = -NEW.amount;
     ELSE
@@ -394,6 +394,11 @@ BEGIN
     DECLARE v_success_paid_other DECIMAL(12, 2);
     DECLARE v_delta DECIMAL(12, 2);
 
+    IF OLD.payment_status = 'Success' AND NEW.payment_status = 'Refunded' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Payment violation: Refunds must be recorded as a new Refunded row rather than updating a Success payment.';
+    END IF;
+
     SELECT total_amount INTO v_booking_total
     FROM Booking
     WHERE booking_id = NEW.booking_id;
@@ -407,9 +412,9 @@ BEGIN
       AND payment_id <> OLD.payment_id;
 
     IF NEW.payment_status = 'Refunded' THEN
-        IF NEW.amount > v_success_paid_other THEN
+        IF NEW.amount <= 0 OR NEW.amount > v_success_paid_other OR (v_net_paid_other - NEW.amount) < 0 THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Payment violation: Refund amount exceeds total successful payments.';
+            SET MESSAGE_TEXT = 'Payment violation: Refund amount exceeds total successful payments or remaining net paid.';
         END IF;
         SET v_delta = -NEW.amount;
     ELSE
