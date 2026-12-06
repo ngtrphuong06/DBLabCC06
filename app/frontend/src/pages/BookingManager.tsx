@@ -1,15 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { showtimeApi, errorMessage, type Showtime } from "../services/api";
 import {
   groupCMetadataApi,
   comboApi,
+  voucherApi,
   bookingApi,
   type BookingSummary,
   type BookingDetailResponse,
   type ComboItem,
+  type VoucherItem,
   type SeatMapItem,
   type CustomerOption,
-} from "../services/groupCApi";
+} from "../services/GroupCapi";
 
 const SEAT_PRICES: Record<string, number> = {
   Standard: 90000,
@@ -22,6 +24,7 @@ export default function BookingManager() {
   const [showtimes, setShowtimes] = useState<Showtime[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [combos, setCombos] = useState<ComboItem[]>([]);
+  const [availableVouchers, setAvailableVouchers] = useState<VoucherItem[]>([]);
 
   const [accountId, setAccountId] = useState("");
   const [showtimeId, setShowtimeId] = useState<number | "">("");
@@ -39,13 +42,13 @@ export default function BookingManager() {
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
+  
   const loadInitial = async () => {
     try {
       const [stRows, cbRows, custRows] = await Promise.all([
         showtimeApi.list({}),
         comboApi.list({ status: "Available" }),
-        metadataApi.customers(),
+        groupCMetadataApi.customers(),
       ]);
       setShowtimes(stRows);
       setCombos(cbRows);
@@ -54,7 +57,19 @@ export default function BookingManager() {
       setErrorMsg(errorMessage(err));
     }
   };
-
+  const handleRemoveCombo = async (comboId: number) => {
+  if (!detail) return;
+  setErrorMsg(null);
+  setSuccessMsg(null);
+  try {
+    const res = await bookingApi.removeCombo(detail.booking.booking_id, comboId);
+    setSuccessMsg(res.message);
+    await openBookingDetail(detail.booking.booking_id);
+    await loadBookings();
+  } catch (err) {
+    setErrorMsg(errorMessage(err));
+  }
+};
   const loadBookings = async () => {
     try {
       const rows = await bookingApi.list({ search, payment_state: paymentState, sort });
@@ -63,6 +78,25 @@ export default function BookingManager() {
       setErrorMsg(errorMessage(err));
     }
   };
+  
+  const loadCustomerVouchers = useCallback(async (targetAccountId: string) => {
+    if (!targetAccountId) {
+      setAvailableVouchers([]);
+      return;
+    }
+    try {
+      const rows = await voucherApi.list({ status: "ACTIVE" });
+      const filtered = rows.filter(
+        (v) =>
+          v.computed_status === "ACTIVE" &&
+          !v.used_in_booking_id &&
+          (v.account_id === targetAccountId || v.account_id === null)
+      );
+      setAvailableVouchers(filtered);
+    } catch (err) {
+      setErrorMsg(errorMessage(err));
+    }
+  }, []);
 
   useEffect(() => {
     loadInitial();
@@ -71,6 +105,11 @@ export default function BookingManager() {
   useEffect(() => {
     loadBookings();
   }, [search, paymentState, sort]);
+
+  useEffect(() => {
+    setVoucherCode("");
+    void loadCustomerVouchers(accountId);
+  }, [accountId, loadCustomerVouchers]);
 
   useEffect(() => {
     setSelectedSeats([]);
@@ -126,16 +165,18 @@ export default function BookingManager() {
         combos: Object.entries(comboQty)
           .filter(([, qty]) => qty > 0)
           .map(([combo_id, quantity]) => ({ combo_id: Number(combo_id), quantity })),
-        voucher_code: voucherCode.trim() || null,
+        voucher_code: voucherCode || null,
       });
 
       setSuccessMsg(res.message);
       setSelectedSeats([]);
       setComboQty({});
       setVoucherCode("");
-      const updatedSeats = await bookingApi.seats(Number(showtimeId));
-      setSeatMap(updatedSeats);
-      loadBookings();
+      await Promise.all([
+        bookingApi.seats(Number(showtimeId)).then(setSeatMap),
+        loadBookings(),
+        loadCustomerVouchers(accountId),
+      ]);
     } catch (err) {
       setErrorMsg(errorMessage(err));
     }
@@ -161,8 +202,11 @@ export default function BookingManager() {
         newVoucherInput.trim() || null
       );
       setSuccessMsg(res.message);
-      openBookingDetail(detail.booking.booking_id);
-      loadBookings();
+      await openBookingDetail(detail.booking.booking_id);
+      await loadBookings();
+      if (accountId) {
+        await loadCustomerVouchers(accountId);
+      }
     } catch (err) {
       setErrorMsg(errorMessage(err));
     }
@@ -175,8 +219,8 @@ export default function BookingManager() {
     try {
       const res = await bookingApi.cancelTicket(ticketId);
       setSuccessMsg(res.message);
-      openBookingDetail(detail.booking.booking_id);
-      loadBookings();
+      await openBookingDetail(detail.booking.booking_id);
+      await loadBookings();
     } catch (err) {
       setErrorMsg(errorMessage(err));
     }
@@ -219,13 +263,33 @@ export default function BookingManager() {
           </label>
 
           <label>
-            Voucher Code (optional)
-            <input
-              type="text"
+            Voucher (optional)
+            <select
               value={voucherCode}
-              onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
-              placeholder="e.g. CGV50K"
-            />
+              onChange={(e) => setVoucherCode(e.target.value)}
+              disabled={!accountId}
+            >
+              <option value="">
+                {!accountId
+                  ? "-- Select Customer first --"
+                  : availableVouchers.length === 0
+                    ? "-- No active vouchers --"
+                    : "-- No Voucher --"}
+              </option>
+              {availableVouchers.map((v) => {
+                const discountLabel =
+                  v.discount_amount !== null
+                    ? `-${Number(v.discount_amount).toLocaleString()} VND`
+                    : `-${v.discount_percentage}%`;
+                const ownerLabel = v.account_id ? "Personal" : "Public";
+                return (
+                  <option key={v.voucher_code} value={v.voucher_code}>
+                    {v.voucher_code} ({discountLabel} | Min{" "}
+                    {Number(v.min_order_value).toLocaleString()} VND | {ownerLabel})
+                  </option>
+                );
+              })}
+            </select>
           </label>
         </div>
 
@@ -382,6 +446,24 @@ export default function BookingManager() {
               </li>
             ))}
           </ul>
+
+          <h4>Combos:</h4>
+          {detail.combos.length === 0 ? (
+            <p>No combos in this booking.</p>
+          ) : (
+            <ul>
+              {detail.combos.map((c) => (
+                <li key={`${c.booking_id}-${c.combo_id}`}>
+                  {c.combo_name} × {c.quantity} ({Number(c.unit_price).toLocaleString()} VND) — Subtotal:{" "}
+                    <strong>{Number(c.subtotal).toLocaleString()} VND</strong>{" "}
+                  <button type="button" onClick={() => handleRemoveCombo(c.combo_id)}>
+                    Cancel Combo
+                  </button>
+                </li>
+              ))}
+            </ul>
+            )}
+
           <button onClick={() => setDetail(null)}>Close Details</button>
         </div>
       )}
