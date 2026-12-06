@@ -1,5 +1,5 @@
 import { pool } from "../config/db";
-import type { RowDataPacket } from "mysql2";
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 
 const PAID_AMOUNT_SQL = `
   COALESCE((
@@ -13,6 +13,101 @@ const PAID_AMOUNT_SQL = `
     WHERE p.booking_id = b.booking_id
   ), 0)
 `;
+
+/**
+ * Helper:
+ * 1. Trước khi hủy vé hoặc xóa combo: kiểm tra tổng tiền dự kiến sau thay đổi.
+ *    Nếu có gắn voucher mà không còn đủ min_order_value (hoặc tổng <= 0),
+ *    tự động gỡ voucher (SET voucher_code = NULL) để không vi phạm RB5/RB7.
+ * 2. Sau khi sp_recalc_booking_total cập nhật Booking.total_amount mới:
+ *    nếu net_paid > total_amount mới thì tự động ghi nhận khoản hoàn tiền (Refunded).
+ */
+async function autoDetachVoucherIfUnderMin(
+  conn: PoolConnection,
+  bookingId: number,
+  excludeTicketId: number | null,
+  excludeComboId: number | null
+) {
+  const [[bookingRow]] = await conn.query<RowDataPacket[]>(
+    `SELECT b.booking_id, b.voucher_code, v.min_order_value
+     FROM Booking b
+     LEFT JOIN Voucher v ON b.voucher_code = v.voucher_code
+     WHERE b.booking_id = ?`,
+    [bookingId]
+  );
+
+  if (!bookingRow?.voucher_code) return;
+
+  const [[ticketSumRow]] = await conn.query<RowDataPacket[]>(
+    `SELECT COALESCE(SUM(price), 0) AS remaining_tickets
+     FROM Ticket
+     WHERE booking_id = ?
+       AND status <> 'Cancelled'
+       AND (? IS NULL OR ticket_id <> ?)`,
+    [bookingId, excludeTicketId, excludeTicketId]
+  );
+
+  const [[comboSumRow]] = await conn.query<RowDataPacket[]>(
+    `SELECT COALESCE(SUM(subtotal), 0) AS remaining_combos
+     FROM Combo_item_line
+     WHERE booking_id = ?
+       AND (? IS NULL OR combo_id <> ?)`,
+    [bookingId, excludeComboId, excludeComboId]
+  );
+
+  const rawSubtotal =
+    Number(ticketSumRow?.remaining_tickets ?? 0) + Number(comboSumRow?.remaining_combos ?? 0);
+  const minOrder = Number(bookingRow.min_order_value ?? 0);
+
+  if (rawSubtotal <= 0 || rawSubtotal < minOrder) {
+    await conn.query(`UPDATE Booking SET voucher_code = NULL WHERE booking_id = ?`, [bookingId]);
+  }
+}
+
+async function autoRefundExcessPayment(
+  conn: PoolConnection,
+  bookingId: number,
+  refTag: string
+) {
+  const [[summary]] = await conn.query<RowDataPacket[]>(
+    `SELECT
+       b.booking_id,
+       b.total_amount,
+       COALESCE((
+         SELECT SUM(
+           CASE
+             WHEN p.payment_status = 'Refunded' THEN -p.amount
+             ELSE p.amount
+           END
+         )
+         FROM Payment p
+         WHERE p.booking_id = b.booking_id
+       ), 0) AS net_paid,
+       (
+         SELECT p.payment_type
+         FROM Payment p
+         WHERE p.booking_id = b.booking_id AND p.payment_status = 'Success'
+         ORDER BY p.payment_time DESC, p.payment_id DESC
+         LIMIT 1
+       ) AS last_payment_type
+     FROM Booking b
+     WHERE b.booking_id = ?`,
+    [bookingId]
+  );
+
+  const totalAmount = Number(summary?.total_amount ?? 0);
+  const netPaid = Number(summary?.net_paid ?? 0);
+  const excessPaid = Number((netPaid - totalAmount).toFixed(2));
+
+  if (excessPaid > 0 && summary?.last_payment_type) {
+    const refundCode = `REF-${refTag}-${bookingId}-${Date.now()}`;
+    await conn.query(
+      `INSERT INTO Payment (booking_id, amount, transaction_code, payment_status, payment_type)
+       VALUES (?, ?, ?, 'Refunded', ?)`,
+      [bookingId, excessPaid, refundCode, summary.last_payment_type]
+    );
+  }
+}
 
 export const getBookings = async ({ query }: { query: Record<string, string | undefined> }) => {
   const { search = "", payment_state = "ALL", sort = "datetime_desc" } = query;
@@ -150,7 +245,6 @@ export const getShowtimeSeatMap = async ({ params }: { params: { id: string } })
   return { data: rows };
 };
 
-// Tạo trọn gói Booking + Tickets + Combos + Voucher trong 1 transaction (Trigger RB3, RB4, RB5, RB7 tự kiểm tra)
 export const createFullBooking = async ({ body }: { body: any }) => {
   const { account_id, showtime_id, booking_datetime, seats = [], combos = [], voucher_code } = body;
 
@@ -210,6 +304,40 @@ export const applyVoucherToBooking = async ({ params, body }: { params: { id: st
   ]);
   return { message: "Cập nhật voucher cho đơn đặt vé thành công!" };
 };
+
+export const cancelTicket = async ({ params }: { params: { ticketId: string } }) => {
+  const ticketId = Number(params.ticketId);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [[ticketInfo]] = await conn.query<RowDataPacket[]>(
+      `SELECT booking_id FROM Ticket WHERE ticket_id = ?`,
+      [ticketId]
+    );
+
+    const bookingId = ticketInfo?.booking_id ? Number(ticketInfo.booking_id) : null;
+
+    if (bookingId) {
+      await autoDetachVoucherIfUnderMin(conn, bookingId, ticketId, null);
+    }
+
+    await conn.query("CALL sp_cancel_ticket(?)", [ticketId]);
+
+    if (bookingId) {
+      await autoRefundExcessPayment(conn, bookingId, `TK${ticketId}`);
+    }
+
+    await conn.commit();
+    return { message: "Đã hủy vé, tự động kiểm tra voucher và hoàn tiền phần chênh lệch (nếu có)!" };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+};
+
 export const removeBookingCombo = async ({
   params,
 }: {
@@ -222,123 +350,17 @@ export const removeBookingCombo = async ({
   try {
     await conn.beginTransaction();
 
+    await autoDetachVoucherIfUnderMin(conn, bookingId, null, comboId);
+
     await conn.query(
       `DELETE FROM Combo_item_line WHERE booking_id = ? AND combo_id = ?`,
       [bookingId, comboId]
     );
 
-    // Nếu stored procedure sp_recalc_booking_total tồn tại trong DB, gọi để tính lại tổng tiền & voucher
-    try {
-      await conn.query("CALL sp_recalc_booking_total(?)", [bookingId]);
-    } catch {
-      // Bỏ qua nếu trigger trên Combo_item_line đã tự cập nhật total_amount
-    }
-
-    const [[summary]] = await conn.query<RowDataPacket[]>(
-      `SELECT
-         b.booking_id,
-         b.total_amount,
-         COALESCE((
-           SELECT SUM(
-             CASE
-               WHEN p.payment_status = 'Refunded' THEN -p.amount
-               ELSE p.amount
-             END
-           )
-           FROM Payment p
-           WHERE p.booking_id = b.booking_id
-         ), 0) AS net_paid,
-         (
-           SELECT p.payment_type
-           FROM Payment p
-           WHERE p.booking_id = b.booking_id AND p.payment_status = 'Success'
-           ORDER BY p.payment_time DESC, p.payment_id DESC
-           LIMIT 1
-         ) AS last_payment_type
-       FROM Booking b
-       WHERE b.booking_id = ?`,
-      [bookingId]
-    );
-
-    const totalAmount = Number(summary?.total_amount ?? 0);
-    const netPaid = Number(summary?.net_paid ?? 0);
-    const excessPaid = Number((netPaid - totalAmount).toFixed(2));
-
-    if (excessPaid > 0 && summary?.last_payment_type) {
-      const refundCode = `REF-CB-${bookingId}-${comboId}-${Date.now()}`;
-      await conn.query(
-        `INSERT INTO Payment (booking_id, amount, transaction_code, payment_status, payment_type)
-         VALUES (?, ?, ?, 'Refunded', ?)`,
-        [bookingId, excessPaid, refundCode, summary.last_payment_type]
-      );
-    }
+    await autoRefundExcessPayment(conn, bookingId, `CB${comboId}`);
 
     await conn.commit();
-    return { message: "Đã hủy combo khỏi đơn đặt và cập nhật lại tổng tiền!" };
-  } catch (err) {
-    await conn.rollback();
-    throw err;
-  } finally {
-    conn.release();
-  }
-};
-export const cancelTicket = async ({ params }: { params: { ticketId: string } }) => {
-  const ticketId = Number(params.ticketId);
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-
-    const [[ticketInfo]] = await conn.query<RowDataPacket[]>(
-      `SELECT booking_id FROM Ticket WHERE ticket_id = ?`,
-      [ticketId]
-    );
-
-    await conn.query("CALL sp_cancel_ticket(?)", [ticketId]);
-
-    if (ticketInfo?.booking_id) {
-      const bookingId = Number(ticketInfo.booking_id);
-      const [[summary]] = await conn.query<RowDataPacket[]>(
-        `SELECT
-           b.booking_id,
-           b.total_amount,
-           COALESCE((
-             SELECT SUM(
-               CASE
-                 WHEN p.payment_status = 'Refunded' THEN -p.amount
-                 ELSE p.amount
-               END
-             )
-             FROM Payment p
-             WHERE p.booking_id = b.booking_id
-           ), 0) AS net_paid,
-           (
-             SELECT p.payment_type
-             FROM Payment p
-             WHERE p.booking_id = b.booking_id AND p.payment_status = 'Success'
-             ORDER BY p.payment_time DESC, p.payment_id DESC
-             LIMIT 1
-           ) AS last_payment_type
-         FROM Booking b
-         WHERE b.booking_id = ?`,
-        [bookingId]
-      );
-
-      const totalAmount = Number(summary?.total_amount ?? 0);
-      const netPaid = Number(summary?.net_paid ?? 0);
-      const excessPaid = Number((netPaid - totalAmount).toFixed(2));
-
-      if (excessPaid > 0 && summary?.last_payment_type) {
-        const refundCode = `REF-${bookingId}-${ticketId}-${Date.now()}`;
-        await conn.query(
-          `INSERT INTO Payment (booking_id, amount, transaction_code, payment_status, payment_type)
-           VALUES (?, ?, ?, 'Refunded', ?)`,
-          [bookingId, excessPaid, refundCode, summary.last_payment_type]
-        );
-      }
-    }
-
-    await conn.commit();
-    return { message: "Đã hủy vé!" };
+    return { message: "Đã hủy combo, tự động kiểm tra voucher và cập nhật lại tổng tiền!" };
   } catch (err) {
     await conn.rollback();
     throw err;
