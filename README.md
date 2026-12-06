@@ -62,6 +62,16 @@ cmd /c "mysql -u root -p --default-character-set=utf8mb4 --force --table cgv_boo
 
 ## 5. Chạy Ứng Dụng (Backend & Frontend)
 
+### Cách nhanh: một lệnh duy nhất (Windows PowerShell, từ thư mục gốc repo)
+```powershell
+.\start.ps1            # tạo .env nếu thiếu, bun install nếu thiếu, chạy backend + frontend
+.\start.ps1 -ResetDb   # như trên, nhưng chạy lại sql/run_all.sql trước (XÓA toàn bộ dữ liệu cũ)
+```
+Mật khẩu MySQL lấy từ `app/backend/.env` (`DB_PASSWORD`). Ctrl+C dừng cả hai.
+Nếu đã có `.env` và `node_modules`, có thể chạy `bun run dev` ở thư mục gốc (mọi hệ điều hành).
+
+### Hoặc chạy riêng từng phần
+
 ### Backend (Bun + ElysiaJS)
 ```bash
 cd app/backend

@@ -1,0 +1,7 @@
+{
+  "name": "cgv-booking-system",
+  "private": true,
+  "scripts": {
+    "dev": "bun scripts/dev.ts"
+  }
+}
