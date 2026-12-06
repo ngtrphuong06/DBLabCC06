@@ -1,5 +1,7 @@
 import { api } from "./api";
 
+
+
 export interface CustomerOption {
   account_id: string;
   full_name: string;
@@ -183,6 +185,10 @@ export const bookingApi = {
     api.patch<{ message: string }>(`/bookings/${id}/voucher`, { voucher_code }).then((r) => r.data),
   cancelTicket: (ticketId: number) =>
     api.patch<{ message: string }>(`/tickets/${ticketId}/cancel`).then((r) => r.data),
+  removeCombo: (bookingId: number, comboId: number) =>
+    api
+      .delete<{ message: string }>(`/bookings/${bookingId}/combos/${comboId}`)
+      .then((r) => r.data),
 };
 
 export const paymentApi = {
@@ -193,3 +199,4 @@ export const paymentApi = {
   verifyRb6: (bookingId: number) =>
     api.post<{ message: string }>(`/bookings/${bookingId}/verify-payment`).then((r) => r.data),
 };
+
