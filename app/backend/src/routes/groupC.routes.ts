@@ -8,6 +8,7 @@ import {
   createFullBooking,
   applyVoucherToBooking,
   cancelTicket,
+  removeBookingCombo,
 } from "../controllers/bookings.controller";
 import {
   getPayments,
@@ -29,13 +30,14 @@ export const groupCRoutes = new Elysia({ prefix: "/api" })
   .put("/combos/:id", updateCombo)
   .delete("/combos/:id", deleteCombo)
 
-  // Bookings & Tickets
+  // Bookings & Tickets & Booking Combos
   .get("/bookings", getBookings)
   .get("/bookings/:id", getBookingDetail)
   .get("/showtimes/:id/seats", getShowtimeSeatMap)
   .post("/bookings", createFullBooking)
   .patch("/bookings/:id/voucher", applyVoucherToBooking)
   .patch("/tickets/:ticketId/cancel", cancelTicket)
+  .delete("/bookings/:bookingId/combos/:comboId", removeBookingCombo)
 
   // Payments
   .get("/payments", getPayments)
