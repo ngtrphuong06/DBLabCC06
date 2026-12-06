@@ -3,7 +3,9 @@ import { Elysia } from "elysia";
 import { pool } from "./config/db";
 import { toHttpError } from "./middlewares/errorHandler";
 import { metadataRoutes } from "./routes/metadata.routes";
+import { reportsRoutes } from "./routes/reports.routes";
 import { showtimesRoutes } from "./routes/showtimes.routes";
+import { groupCRoutes } from "./routes/groupC.routes";
 
 const port = Number(process.env.PORT ?? 5000);
 
@@ -26,6 +28,8 @@ const app = new Elysia()
   .use(metadataRoutes)
   .use(showtimesRoutes)
   // Other groups: add their route plugins here (e.g. reportsRoutes).
+  .use(reportsRoutes)
+  .use(groupCRoutes)
   .listen(port);
 
 console.log(`Backend running at http://localhost:${app.server?.port}/api`);

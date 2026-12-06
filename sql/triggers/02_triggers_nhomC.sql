@@ -18,12 +18,12 @@ BEGIN
 
     IF v_showtime_room_id IS NULL THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Lỗi RB3: Không tìm thấy suất chiếu tương ứng với booking_id.';
+        SET MESSAGE_TEXT = 'Booking violation: No showtime found for the given booking_id.';
     END IF;
 
     IF NEW.room_id <> v_showtime_room_id THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Lỗi RB3: Ghế được chọn không thuộc phòng chiếu của suất chiếu này.';
+        SET MESSAGE_TEXT = 'Seat violation: The selected seat does not belong to this showtime room.';
     END IF;
 
     -- Kiểm tra ghế vật lý có đang khả dụng hay không
@@ -35,7 +35,7 @@ BEGIN
 
     IF v_seat_status = 'Unavailable' THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Lỗi nghiệp vụ: Ghế này hiện đang bảo trì/không khả dụng.';
+        SET MESSAGE_TEXT = 'Seat violation: The selected seat is currently unavailable.';
     END IF;
 END$$
 
@@ -53,7 +53,7 @@ BEGIN
 
         IF NEW.room_id <> v_showtime_room_id THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB3: Ghế cập nhật không thuộc phòng chiếu của suất chiếu.';
+            SET MESSAGE_TEXT = 'Seat violation: The updated seat does not belong to this showtime room.';
         END IF;
     END IF;
 END$$
@@ -86,7 +86,7 @@ BEGIN
 
         IF v_conflict_count > 0 THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB4: Ghế này đã được đặt bởi một vé hợp lệ khác trong cùng suất chiếu.';
+            SET MESSAGE_TEXT = 'Seat violation: This seat is already booked by another active ticket in this showtime.';
         END IF;
     END IF;
 END$$
@@ -115,7 +115,7 @@ BEGIN
 
         IF v_conflict_count > 0 THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB4: Không thể cập nhật vì ghế này đã có vé chưa hủy trong suất chiếu.';
+            SET MESSAGE_TEXT = 'Seat violation: Cannot update because this seat already has an active ticket in this showtime.';
         END IF;
     END IF;
 END$$
@@ -143,12 +143,12 @@ BEGIN
 
         IF v_owner_id IS NOT NULL AND v_owner_id <> NEW.account_id THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB7: Voucher này thuộc sở hữu của tài khoản khách hàng khác.';
+            SET MESSAGE_TEXT = 'Voucher violation: This voucher belongs to another customer account.';
         END IF;
 
         IF NEW.booking_datetime < v_valid_from OR NEW.booking_datetime > v_valid_to THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB7: Voucher chưa đến hạn sử dụng hoặc đã hết hạn.';
+            SET MESSAGE_TEXT = 'Voucher violation: This voucher is not yet active or has expired.';
         END IF;
     END IF;
 END$$
@@ -171,12 +171,12 @@ BEGIN
 
         IF v_owner_id IS NOT NULL AND v_owner_id <> NEW.account_id THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB7: Voucher này thuộc sở hữu của tài khoản khách hàng khác.';
+            SET MESSAGE_TEXT = 'Voucher violation: This voucher belongs to another customer account.';
         END IF;
 
         IF NEW.booking_datetime < v_valid_from OR NEW.booking_datetime > v_valid_to THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB7: Voucher không nằm trong thời gian hiệu lực.';
+            SET MESSAGE_TEXT = 'Voucher violation: This voucher is outside its valid date range.';
         END IF;
 
         -- Tính giá trị gốc trước giảm giá (vé chưa hủy + combo)
@@ -190,7 +190,7 @@ BEGIN
 
         IF v_base_amount < v_min_order THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB7: Giá trị đơn hàng chưa đạt mức tối thiểu để áp dụng voucher.';
+            SET MESSAGE_TEXT = 'Voucher violation: Booking total does not meet the voucher minimum requirement.';
         END IF;
     END IF;
 END$$
@@ -238,7 +238,7 @@ BEGIN
 
         IF v_base_total < v_min_order THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB5/RB7: Tổng giá trị đơn hàng sau thay đổi không còn đủ điều kiện tối thiểu của voucher.';
+            SET MESSAGE_TEXT = 'Voucher violation: Updated booking total no longer meets the voucher minimum requirement.';
         END IF;
 
         IF v_disc_amt IS NOT NULL THEN
@@ -372,7 +372,7 @@ BEGIN
     IF NEW.payment_status = 'Refunded' THEN
         IF NEW.amount > v_success_paid THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB6: Số tiền hoàn lại vượt quá tổng tiền đã thanh toán thành công.';
+            SET MESSAGE_TEXT = 'Payment violation: Refund amount exceeds total successful payments.';
         END IF;
         SET v_delta = -NEW.amount;
     ELSE
@@ -381,7 +381,7 @@ BEGIN
 
     IF (v_net_paid + v_delta) > v_booking_total THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Lỗi RB6: Tổng số tiền thanh toán vượt quá tổng tiền của Booking.';
+        SET MESSAGE_TEXT = 'Payment violation: Total payment amount exceeds the booking total.';
     END IF;
 END$$
 
@@ -409,7 +409,7 @@ BEGIN
     IF NEW.payment_status = 'Refunded' THEN
         IF NEW.amount > v_success_paid_other THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Lỗi RB6: Số tiền hoàn lại vượt quá tổng tiền đã thanh toán thành công.';
+            SET MESSAGE_TEXT = 'Payment violation: Refund amount exceeds total successful payments.';
         END IF;
         SET v_delta = -NEW.amount;
     ELSE
@@ -418,7 +418,7 @@ BEGIN
 
     IF (v_net_paid_other + v_delta) > v_booking_total THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Lỗi RB6: Tổng số tiền thanh toán sau cập nhật vượt quá tổng tiền của Booking.';
+        SET MESSAGE_TEXT = 'Payment violation: Updated total payment amount exceeds the booking total.';
     END IF;
 END$$
 
@@ -438,7 +438,7 @@ BEGIN
 
     IF v_paid_total <> v_booking_total THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Lỗi RB6: Tổng các khoản thanh toán chưa khớp với tổng tiền Booking.';
+        SET MESSAGE_TEXT = 'Payment violation: Total payments do not match the booking total.';
     END IF;
 END$$
 

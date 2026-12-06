@@ -19,9 +19,19 @@ export const metadataRoutes = new Elysia({ prefix: "/api/metadata" })
     );
     return rows;
   })
+  .get("/customers", async () => {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT c.account_id, ua.full_name, c.tier_name
+       FROM Customer c
+       JOIN User_account ua ON ua.account_id = c.account_id
+       ORDER BY c.account_id ASC`,
+    );
+    return rows;
+  })
   .get("/cinemas", async () => {
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT cinema_name, city FROM Cinema ORDER BY city, cinema_name`,
     );
     return rows;
   });
+  

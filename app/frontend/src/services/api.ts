@@ -58,6 +58,20 @@ export interface Showtime {
   presentation_format: string;
   subtitle_option: string | null;
   has_started: number;
+  booking_count: number;
+  sold_seats: number;
+  available_seats: number;
+  occupancy_rate: number;
+}
+
+export interface ShowtimeOccupancyResult {
+  showtime_id: number;
+  occupancy_rate: number;
+  title: string;
+  cinema_name: string;
+  room_name: string;
+  sold_seats: number;
+  available_seats: number;
 }
 
 export interface ShowtimePayload {
@@ -75,6 +89,9 @@ export interface ShowtimeFilters {
   date?: string;
   scope?: string;
   q?: string;
+  format?: string;
+  sort_by?: string;
+  sort_dir?: "ASC" | "DESC";
 }
 
 export const metadataApi = {
@@ -86,6 +103,10 @@ export const metadataApi = {
 export const showtimeApi = {
   list: (filters: ShowtimeFilters) =>
     api.get<Showtime[]>("/showtimes", { params: filters }).then((r) => r.data),
+  occupancy: (id: string | number) =>
+    api
+      .get<ShowtimeOccupancyResult>(`/showtimes/${encodeURIComponent(String(id))}/occupancy`)
+      .then((r) => r.data),
   create: (payload: ShowtimePayload) =>
     api.post<Showtime>("/showtimes", payload).then((r) => r.data),
   update: (id: number, payload: ShowtimePayload) =>

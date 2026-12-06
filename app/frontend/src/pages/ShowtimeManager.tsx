@@ -8,14 +8,16 @@ import {
   type Room,
   type Showtime,
   type ShowtimeFilters,
+  type ShowtimeOccupancyResult,
 } from "../services/api";
 import "./ShowtimeManager.css";
 
-// Group B, spec 3.1: Showtime add / edit / delete screen.
-// Every write calls the backend, which calls sp_insert_showtime,
-// sp_update_showtime or sp_delete_showtime. The form only checks shape
-// (required fields, end after start); the business rules and their exact
-// messages come from the stored procedures.
+// Group B (spec 3.1) & Group D (spec 3.2): Showtime add/edit/delete & list/occupancy screen.
+//   - List retrieval + search + filter + sort calls sp_list_showtimes (2.3, proc 1).
+//   - Room occupancy lookup calls fn_room_occupancy_rate (2.4, fn 2).
+//   - Every write calls sp_insert_showtime, sp_update_showtime or sp_delete_showtime (2.1).
+// The form only checks shape (required fields, end after start); business rules and
+// exact error messages come directly from MySQL SIGNAL statements.
 
 interface FormState {
   movie_id: string;
@@ -27,11 +29,13 @@ interface FormState {
 }
 
 type FormErrors = Partial<Record<keyof FormState, string>>;
-type SortKey = "start_time" | "title" | "cinema_name" | "slot_minutes";
+type SortKey = "start_time" | "title" | "cinema_name" | "slot_minutes" | "occupancy_rate";
 type Banner = { kind: "ok" | "err"; text: string } | null;
 
 const EMPTY_FORM: FormState = { movie_id: "", room_id: "", start: "", end: "", format: "2D", subtitle: "" };
+const DEFAULT_FILTERS: ShowtimeFilters = { scope: "upcoming", sort_by: "start_time", sort_dir: "ASC" };
 const SUBTITLE_OPTIONS = ["Vietnamese subtitles", "English subtitles", "Vietnamese dubbing"];
+const FORMAT_FILTER_OPTIONS = ["2D", "3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D", "ScreenX 2D"];
 const BUFFER_MINUTES = 15;
 
 // "2026-12-12 19:00:00" -> "2026-12-12T19:00" (value of <input type="datetime-local">)
@@ -77,10 +81,9 @@ export default function ShowtimeManager() {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [cinemas, setCinemas] = useState<Cinema[]>([]);
 
-  const [filters, setFilters] = useState<ShowtimeFilters>({ scope: "upcoming" });
+  const [filters, setFilters] = useState<ShowtimeFilters>(DEFAULT_FILTERS);
   const [rows, setRows] = useState<Showtime[]>([]);
   const [loading, setLoading] = useState(false);
-  const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: "start_time", asc: true });
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
@@ -88,6 +91,12 @@ export default function ShowtimeManager() {
   const [saving, setSaving] = useState(false);
   const [banner, setBanner] = useState<Banner>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  // ---------- Room Occupancy Checker (fn_room_occupancy_rate) ----------
+  const [occInput, setOccInput] = useState("10");
+  const [occLoading, setOccLoading] = useState(false);
+  const [occResult, setOccResult] = useState<ShowtimeOccupancyResult | null>(null);
+  const [occError, setOccError] = useState<string | null>(null);
 
   // ---------- data loading ----------
   useEffect(() => {
@@ -131,17 +140,6 @@ export default function ShowtimeManager() {
     }
     return [...groups.entries()];
   }, [rooms]);
-
-  const sortedRows = useMemo(() => {
-    const copy = [...rows];
-    copy.sort((a, b) => {
-      const x = a[sort.key];
-      const y = b[sort.key];
-      const cmp = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
-      return sort.asc ? cmp : -cmp;
-    });
-    return copy;
-  }, [rows, sort]);
 
   // ---------- form handlers ----------
   const setField = (field: keyof FormState, value: string) => {
@@ -231,19 +229,53 @@ export default function ShowtimeManager() {
     }
   };
 
-  const toggleSort = (key: SortKey) =>
-    setSort((s) => (s.key === key ? { key, asc: !s.asc } : { key, asc: true }));
-  const sortMark = (key: SortKey) => (sort.key === key ? (sort.asc ? " ▲" : " ▼") : "");
+  const runOccupancyCheck = async (targetId: string) => {
+    const trimmed = targetId.trim();
+    if (trimmed === "" || !/^-?\d+$/.test(trimmed)) {
+      setOccResult(null);
+      setOccError("Showtime ID must be a valid integer.");
+      return;
+    }
+
+    setOccLoading(true);
+    setOccError(null);
+    try {
+      const res = await showtimeApi.occupancy(trimmed);
+      setOccResult(res);
+    } catch (err) {
+      setOccResult(null);
+      setOccError(errorMessage(err));
+    } finally {
+      setOccLoading(false);
+    }
+  };
+
+  const handleOccupancySubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void runOccupancyCheck(occInput);
+  };
+
+  const activeSortBy = (filters.sort_by ?? "start_time") as SortKey;
+  const activeSortDir = filters.sort_dir ?? "ASC";
+
+  const toggleSort = (key: SortKey) => {
+    setFilters((f) => {
+      const same = (f.sort_by ?? "start_time") === key;
+      const nextDir = same && (f.sort_dir ?? "ASC") === "ASC" ? "DESC" : "ASC";
+      return { ...f, sort_by: key, sort_dir: nextDir };
+    });
+  };
+  const sortMark = (key: SortKey) =>
+    activeSortBy === key ? (activeSortDir === "ASC" ? " ▲" : " ▼") : "";
 
   // ---------- render ----------
   return (
     <div className="stm">
       <header className="stm-header">
         <div>
-          <h1>Showtime management</h1>
+          <h1>Showtime management &amp; schedule list</h1>
           <p className="muted">
-            Add, edit and delete showtimes. Saving calls <code>sp_insert_showtime</code>,{" "}
-            <code>sp_update_showtime</code> and <code>sp_delete_showtime</code>.
+            Create, edit, delete, and monitor movie showtimes across cinemas.
           </p>
         </div>
       </header>
@@ -313,7 +345,7 @@ export default function ShowtimeManager() {
             {slot !== null && selectedMovie && (
               <span className={slot < selectedMovie.duration ? "hint-warn" : "muted"}>
                 Slot {slot} min · movie {selectedMovie.duration} min
-                {slot < selectedMovie.duration ? " · shorter than the movie (RB2)" : ""}
+                {slot < selectedMovie.duration ? " · shorter than the movie duration" : ""}
               </span>
             )}
           </div>
@@ -352,94 +384,207 @@ export default function ShowtimeManager() {
           </div>
         </form>
 
-        {/* ---------------- list ---------------- */}
-        <section className="card list">
-          <div className="filters">
-            <input placeholder="Search movie title…" value={filters.q ?? ""} onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))} />
-            <select value={filters.cinema ?? ""} onChange={(e) => setFilters((f) => ({ ...f, cinema: e.target.value }))}>
-              <option value="">All cinemas</option>
-              {cinemas.map((c) => (
-                <option key={c.cinema_name} value={c.cinema_name}>
-                  {c.cinema_name}
-                </option>
-              ))}
-            </select>
-            <select value={filters.movie_id ?? ""} onChange={(e) => setFilters((f) => ({ ...f, movie_id: e.target.value }))}>
-              <option value="">All movies</option>
-              {movies.map((m) => (
-                <option key={m.movie_id} value={m.movie_id}>
-                  {m.title}
-                </option>
-              ))}
-            </select>
-            <input type="date" value={filters.date ?? ""} onChange={(e) => setFilters((f) => ({ ...f, date: e.target.value }))} title="Show date" />
-            <select value={filters.scope ?? "all"} onChange={(e) => setFilters((f) => ({ ...f, scope: e.target.value }))}>
-              <option value="upcoming">Upcoming</option>
-              <option value="past">Past</option>
-              <option value="all">All</option>
-            </select>
-            <button type="button" className="link" onClick={() => setFilters({ scope: "upcoming" })}>
-              Reset
-            </button>
-          </div>
+        {/* ---------------- right column: list + occupancy checker ---------------- */}
+        <div className="stm-main">
+          <section className="card occ-card">
+            <div className="occ-head">
+              <div>
+                <h2>Room Occupancy Checker</h2>
+                <p className="muted small">
+                  Enter a showtime ID or click an occupancy badge in the table below to view seat utilization.
+                </p>
+              </div>
+              <form className="occ-form" onSubmit={handleOccupancySubmit} noValidate>
+                <input
+                  type="text"
+                  value={occInput}
+                  onChange={(e) => setOccInput(e.target.value)}
+                  placeholder="Showtime ID…"
+                  aria-label="Showtime ID for occupancy check"
+                />
+                <button type="submit" className="primary" disabled={occLoading}>
+                  {occLoading ? "Checking…" : "Check occupancy"}
+                </button>
+              </form>
+            </div>
 
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th className="sortable" onClick={() => toggleSort("title")}>Movie{sortMark("title")}</th>
-                  <th className="sortable" onClick={() => toggleSort("cinema_name")}>Cinema / room{sortMark("cinema_name")}</th>
-                  <th className="sortable" onClick={() => toggleSort("start_time")}>Time{sortMark("start_time")}</th>
-                  <th className="sortable" onClick={() => toggleSort("slot_minutes")}>Slot{sortMark("slot_minutes")}</th>
-                  <th>Format</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {sortedRows.map((s) => {
-                  const nextDay = s.end_time.slice(0, 10) !== s.start_time.slice(0, 10);
-                  return (
-                    <tr key={s.showtime_id} className={`${s.has_started ? "past" : ""} ${editingId === s.showtime_id ? "editing" : ""}`}>
-                      <td>{s.showtime_id}</td>
-                      <td>
-                        <strong>{s.title}</strong>
-                        <div className="muted small">{s.age_rating} · {s.duration} min</div>
-                      </td>
-                      <td>
-                        {s.cinema_name}
-                        <div className="muted small">{s.room_name} · {s.room_type}</div>
-                      </td>
-                      <td>
-                        {s.start_time.slice(0, 10)}
-                        <div className="small">
-                          {s.start_time.slice(11, 16)}–{s.end_time.slice(11, 16)}
-                          {nextDay && <span className="tag">+1 day</span>}
-                          {s.has_started ? <span className="tag tag-past">past</span> : null}
-                        </div>
-                      </td>
-                      <td>{s.slot_minutes} min</td>
-                      <td>
-                        {s.presentation_format}
-                        <div className="muted small">{s.subtitle_option ?? "No subtitles"}</div>
-                      </td>
-                      <td className="row-actions">
-                        <button type="button" className="secondary" onClick={() => startEdit(s)}>Edit</button>
-                        <button type="button" className="danger" onClick={() => remove(s)}>Delete</button>
+            {occError && (
+              <div className="occ-msg occ-err" role="alert">
+                {occError}
+              </div>
+            )}
+            {occResult && (
+              <div className="occ-msg occ-ok">
+                <strong>
+                  Showtime #{occResult.showtime_id} — {occResult.title}
+                </strong>{" "}
+                ({occResult.cinema_name} · {occResult.room_name}):{" "}
+                <span className="occ-rate">{occResult.occupancy_rate.toFixed(2)}%</span> occupied (
+                {occResult.sold_seats} / {occResult.available_seats} available seats)
+              </div>
+            )}
+          </section>
+
+          <section className="card list">
+            <div className="filters">
+              <input
+                placeholder="Search movie, cinema, or room…"
+                value={filters.q ?? ""}
+                onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
+              />
+              <select
+                value={filters.cinema ?? ""}
+                onChange={(e) => setFilters((f) => ({ ...f, cinema: e.target.value }))}
+              >
+                <option value="">All cinemas</option>
+                {cinemas.map((c) => (
+                  <option key={c.cinema_name} value={c.cinema_name}>
+                    {c.cinema_name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={filters.movie_id ?? ""}
+                onChange={(e) => setFilters((f) => ({ ...f, movie_id: e.target.value }))}
+              >
+                <option value="">All movies</option>
+                {movies.map((m) => (
+                  <option key={m.movie_id} value={m.movie_id}>
+                    {m.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={filters.format ?? ""}
+                onChange={(e) => setFilters((f) => ({ ...f, format: e.target.value }))}
+              >
+                <option value="">All formats</option>
+                {FORMAT_FILTER_OPTIONS.map((fmt) => (
+                  <option key={fmt} value={fmt}>
+                    {fmt}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={filters.date ?? ""}
+                onChange={(e) => setFilters((f) => ({ ...f, date: e.target.value }))}
+                title="Show date"
+              />
+              <select
+                value={filters.scope ?? "all"}
+                onChange={(e) => setFilters((f) => ({ ...f, scope: e.target.value }))}
+              >
+                <option value="upcoming">Upcoming</option>
+                <option value="past">Past</option>
+                <option value="all">All</option>
+              </select>
+              <button type="button" className="link" onClick={() => setFilters(DEFAULT_FILTERS)}>
+                Reset
+              </button>
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th className="sortable" onClick={() => toggleSort("title")}>
+                      Movie{sortMark("title")}
+                    </th>
+                    <th className="sortable" onClick={() => toggleSort("cinema_name")}>
+                      Cinema / room{sortMark("cinema_name")}
+                    </th>
+                    <th className="sortable" onClick={() => toggleSort("start_time")}>
+                      Time{sortMark("start_time")}
+                    </th>
+                    <th className="sortable" onClick={() => toggleSort("slot_minutes")}>
+                      Slot{sortMark("slot_minutes")}
+                    </th>
+                    <th>Format</th>
+                    <th className="sortable" onClick={() => toggleSort("occupancy_rate")}>
+                      Occupancy{sortMark("occupancy_rate")}
+                    </th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((s) => {
+                    const nextDay = s.end_time.slice(0, 10) !== s.start_time.slice(0, 10);
+                    return (
+                      <tr
+                        key={s.showtime_id}
+                        className={`${s.has_started ? "past" : ""} ${editingId === s.showtime_id ? "editing" : ""}`}
+                      >
+                        <td>{s.showtime_id}</td>
+                        <td>
+                          <strong>{s.title}</strong>
+                          <div className="muted small">
+                            {s.age_rating} · {s.duration} min
+                          </div>
+                        </td>
+                        <td>
+                          {s.cinema_name}
+                          <div className="muted small">
+                            {s.room_name} · {s.room_type}
+                          </div>
+                        </td>
+                        <td>
+                          {s.start_time.slice(0, 10)}
+                          <div className="small">
+                            {s.start_time.slice(11, 16)}–{s.end_time.slice(11, 16)}
+                            {nextDay && <span className="tag">+1 day</span>}
+                            {s.has_started ? <span className="tag tag-past">past</span> : null}
+                          </div>
+                        </td>
+                        <td>{s.slot_minutes} min</td>
+                        <td>
+                          {s.presentation_format}
+                          <div className="muted small">{s.subtitle_option ?? "No subtitles"}</div>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="occ-pill"
+                            onClick={() => {
+                              setOccInput(String(s.showtime_id));
+                              void runOccupancyCheck(String(s.showtime_id));
+                            }}
+                            title="Check occupancy details"
+                          >
+                            {s.occupancy_rate.toFixed(2)}%
+                          </button>
+                          <div className="muted small">
+                            {s.sold_seats}/{s.available_seats} seats
+                            {s.booking_count > 0 && (
+                              <span className="tag tag-booked">{s.booking_count} booking(s)</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="row-actions">
+                          <button type="button" className="secondary" onClick={() => startEdit(s)}>
+                            Edit
+                          </button>
+                          <button type="button" className="danger" onClick={() => remove(s)}>
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!loading && rows.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="empty">
+                        No showtimes match these filters.
                       </td>
                     </tr>
-                  );
-                })}
-                {!loading && sortedRows.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="empty">No showtimes match these filters.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted small">{loading ? "Loading…" : `${sortedRows.length} showtime(s)`}</p>
-        </section>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted small">{loading ? "Loading…" : `${rows.length} showtime(s)`}</p>
+          </section>
+        </div>
       </div>
     </div>
   );

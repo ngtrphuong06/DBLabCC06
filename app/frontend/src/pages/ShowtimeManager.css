@@ -34,6 +34,13 @@ code {
   align-items: start;
 }
 
+.stm-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
 @media (max-width: 1000px) {
   .stm-layout {
     grid-template-columns: 1fr;
@@ -96,7 +103,7 @@ select:focus {
 
 .row2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 10px;
 }
 
@@ -183,6 +190,74 @@ button:disabled {
   font-weight: 500;
 }
 
+/* ---------- occupancy checker ---------- */
+.occ-card h2 {
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+
+.occ-card p {
+  margin: 0;
+}
+
+.occ-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.occ-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.occ-form input {
+  width: 140px;
+}
+
+.occ-msg {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  border: 1px solid;
+}
+
+.occ-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: #b9e0c9;
+}
+
+.occ-err {
+  background: var(--err-soft);
+  color: var(--err);
+  border-color: #f1c4c0;
+  font-weight: 500;
+}
+
+.occ-rate {
+  font-weight: 700;
+}
+
+.occ-pill {
+  padding: 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #f3f4f6;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+}
+
+.occ-pill:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 /* ---------- list ---------- */
 .filters {
   display: flex;
@@ -256,6 +331,11 @@ tr.editing td {
 .tag-past {
   background: #eee;
   color: #666;
+}
+
+.tag-booked {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .empty {
