@@ -23,3 +23,223 @@
   color: #fff;
   border-bottom-color: #c8102e;
 }
+
+/* =========================================================
+   Layout cho BookingManager, PaymentManager, ComboManager, VoucherManager
+   ========================================================= */
+
+.manager-container {
+  max-width: 1280px;
+  margin: 24px auto;
+  padding: 0 20px 36px;
+}
+
+.manager-container h2 {
+  margin: 0 0 16px;
+  font-size: 24px;
+  color: var(--text);
+}
+
+.manager-container h3,
+.manager-container h4 {
+  margin: 14px 0 8px;
+  color: var(--text);
+}
+
+.alert {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  margin-bottom: 14px;
+  font-size: 14px;
+  border: 1px solid transparent;
+}
+
+.alert-error {
+  background: var(--err-soft);
+  color: var(--err);
+  border-color: #fecaca;
+}
+
+.alert-success {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: #bbf7d0;
+}
+
+.manager-form {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 16px;
+  align-items: end;
+}
+
+.form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.manager-form input[type="text"],
+.manager-form input[type="number"],
+.manager-form input[type="datetime-local"],
+.manager-form select,
+.manager-form textarea {
+  width: 100%;
+  padding: 8px 11px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.manager-form input:focus,
+.manager-form select:focus,
+.manager-form textarea:focus {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #f3f4f6;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.filter-bar input[type="text"] {
+  flex: 1 1 260px;
+  min-width: 220px;
+  padding: 8px 11px;
+  font-size: 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.filter-bar select {
+  min-width: 170px;
+  padding: 8px 11px;
+  font-size: 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  font-size: 14px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.data-table thead th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: #f9fafb;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.data-table tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid #e5e7eb;
+  vertical-align: middle;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.data-table tbody tr:hover {
+  background: #f9fafb;
+}
+
+.data-table td button + button {
+  margin-left: 8px;
+}
+
+.manager-container button {
+  padding: 7px 13px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.manager-container button:hover:not(:disabled) {
+  background: #f3f4f6;
+}
+
+.manager-container button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.manager-container button[type="submit"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.manager-container button[type="submit"]:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.detail-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin-top: 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.detail-card ul {
+  padding-left: 20px;
+  margin: 8px 0 14px;
+}
+
+.detail-card li {
+  margin-bottom: 8px;
+}
