@@ -8,6 +8,7 @@ import {
   runAnnualReview,
 } from '../services/reportsApi';
 import type { BookingPoints, CustomerSpendingRow, FilterOptions, ReportFilters } from '../services/reportsApi';
+import { bookingApi, type BookingSummary } from '../services/GroupCapi';
 import './CustomerReportPage.css';
 
 interface Problem {
@@ -109,6 +110,22 @@ export default function CustomerReportPage() {
       setPointsProblem({ source: 'Database', message: getErrorMessage(error) });
     }
   }
+
+  const [bookings, setBookings] = useState<BookingSummary[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+
+  const filteredBookings = bookings.filter((b) => {
+    const q = bookingIdText.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(b.booking_id).includes(q) ||
+      b.customer_name.toLowerCase().includes(q)
+    );
+  });
+
+  useEffect(() => {
+    bookingApi.list().then(setBookings).catch(() => {});
+  }, []);
 
   // ---- Year-end membership review (procedure sp_annual_membership_review, demo only) ----
   const [reviewYear, setReviewYear] = useState(String(new Date().getFullYear() - 1));
@@ -251,12 +268,116 @@ export default function CustomerReportPage() {
 
       <section className="report-card">
         <h2>Loyalty points of a booking</h2>
-        <p className="hint">1 point = 1,000 VND paid. The rate depends on the customer&apos;s current tier.</p>
+        <p className="hint">
+          Earned from the actual amount paid (after voucher discounts, split proportionally between tickets and combos).
+          1 point = 1,000 VND in reward value.
+        </p>
+        <details style={{ marginBottom: 12, fontSize: 13 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 500, color: "#374151" }}>
+            View membership tier reward rates
+          </summary>
+          <table
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              marginTop: 8,
+              borderCollapse: "collapse",
+              fontSize: 13,
+            }}
+          >
+            <thead>
+              <tr style={{ borderBottom: "1px solid #e5e7eb", textAlign: "left" }}>
+                <th style={{ padding: "4px 8px" }}>Tier</th>
+                <th style={{ padding: "4px 8px" }}>Box Office (Tickets)</th>
+                <th style={{ padding: "4px 8px" }}>Concession (Combos)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { tier: "General", ticket: "5%", combo: "3%" },
+                { tier: "U22", ticket: "5%", combo: "3%" },
+                { tier: "Elite", ticket: "5%", combo: "3%" },
+                { tier: "CGV VIP", ticket: "7%", combo: "4%" },
+                { tier: "CGV VVIP", ticket: "10%", combo: "5%" },
+              ].map((row) => (
+                <tr key={row.tier} style={{ borderBottom: "1px solid #f3f4f6" }}>
+                  <td style={{ padding: "4px 8px", fontWeight: 500 }}>{row.tier}</td>
+                  <td style={{ padding: "4px 8px" }}>{row.ticket}</td>
+                  <td style={{ padding: "4px 8px" }}>{row.combo}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
         <form className="report-form" onSubmit={(e) => void handlePointsSubmit(e)}>
-          <label>
-            Booking ID
-            <input type="text" inputMode="numeric" value={bookingIdText} onChange={(e) => setBookingIdText(e.target.value)} />
-          </label>
+          <label style={{ position: "relative" }}>
+          Booking ID
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            value={bookingIdText}
+            onFocus={() => setShowSuggestions(true)}
+            onBlur={() => setShowSuggestions(false)}
+            onChange={(e) => {
+              setBookingIdText(e.target.value);
+              setShowSuggestions(true);
+            }}
+            placeholder="Enter or select booking ID"
+          />
+
+          {showSuggestions && filteredBookings.length > 0 && (
+            <ul
+              style={{
+                position: "absolute",
+                top: "100%",
+                left: 0,
+                minWidth: 300,
+                maxHeight: 220,
+                overflowY: "auto",
+                margin: "4px 0 0",
+                padding: 4,
+                listStyle: "none",
+                background: "#fff",
+                border: "1px solid #d1d5db",
+                borderRadius: 8,
+                boxShadow: "0 8px 20px rgba(0,0,0,0.12)",
+                zIndex: 30,
+              }}
+            >
+              {filteredBookings.map((b) => (
+                <li
+                  key={b.booking_id}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setBookingIdText(String(b.booking_id));
+                    setShowSuggestions(false);
+                  }}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: "7px 10px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    fontSize: 13,
+                    color: "#111827",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "#f3f4f6")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                >
+                  <span>
+                    <strong>#{b.booking_id}</strong> {b.customer_name}
+                  </span>
+                  <span style={{ color: "#6b7280", whiteSpace: "nowrap" }}>
+                    {Number(b.total_amount).toLocaleString()} VND
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </label>
           <div className="report-actions">
             <button type="submit">Calculate points</button>
           </div>

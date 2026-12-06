@@ -62,6 +62,9 @@ export default function PaymentManager() {
     if (!form.amount || Number(form.amount) <= 0) {
       return setErrorMsg("Payment amount must be greater than 0.");
     }
+    if (form.payment_type === "E_Wallet" && !/^\d{9,15}$/.test(form.phone_number.trim())) {
+      return setErrorMsg("Phone number must contain 9 to 15 digits.");
+    }
 
     try {
       const res = await paymentApi.create({
@@ -212,6 +215,7 @@ export default function PaymentManager() {
                 <input
                   type="text"
                   value={form.phone_number}
+                  maxLength={15}
                   onChange={(e) => setForm({ ...form, phone_number: e.target.value })}
                   placeholder="0909123456"
                 />

@@ -46,7 +46,7 @@ export default function BookingManager() {
   const loadInitial = async () => {
     try {
       const [stRows, cbRows, custRows] = await Promise.all([
-        showtimeApi.list({}),
+        showtimeApi.list({ scope: "upcoming" }),
         comboApi.list({ status: "Available" }),
         groupCMetadataApi.customers(),
       ]);
@@ -226,6 +226,21 @@ export default function BookingManager() {
     }
   };
 
+  const seatsByRow = React.useMemo(() => {
+    const map = new Map<string, SeatMapItem[]>();
+    for (const s of seatMap) {
+      const list = map.get(s.seat_row) ?? [];
+      list.push(s);
+      map.set(s.seat_row, list);
+    }
+    return Array.from(map.entries())
+      .sort(([rowA], [rowB]) => rowA.localeCompare(rowB))
+      .map(([row, list]) => [
+        row,
+        list.sort((a, b) => a.seat_number - b.seat_number),
+      ] as const);
+    }, [seatMap]);
+
   return (
     <div className="manager-container">
       <h2>Ticket Booking & Bookings</h2>
@@ -296,31 +311,82 @@ export default function BookingManager() {
         {seatMap.length > 0 && (
           <div style={{ marginTop: 12 }}>
             <strong>Select Seats (Green = Selected, Gray = Booked/Unavailable):</strong>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-              {seatMap.map((seat) => {
-                const isSelected = selectedSeats.some(
-                  (s) => s.seat_row === seat.seat_row && s.seat_number === seat.seat_number
-                );
-                const disabled = seat.booking_state !== "AVAILABLE";
-                return (
-                  <button
-                    type="button"
-                    key={`${seat.seat_row}${seat.seat_number}`}
-                    disabled={disabled}
-                    onClick={() => toggleSeat(seat)}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                overflowX: "auto",
+                padding: "12px 4px",
+                marginTop: 8,
+              }}
+            >
+              <div
+                style={{
+                  textAlign: "center",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  letterSpacing: 3,
+                  color: "#6b7280",
+                  borderBottom: "3px solid #d1d5db",
+                  paddingBottom: 4,
+                  marginBottom: 8,
+                }}
+              >
+                SCREEN
+              </div>
+
+              {seatsByRow.map(([rowLabel, rowSeats]) => (
+                <div
+                  key={rowLabel}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    minWidth: "max-content",
+                  }}
+                >
+                  <span
                     style={{
-                      padding: "6px 10px",
-                      backgroundColor: disabled ? "#ccc" : isSelected ? "#16a34a" : "#fff",
-                      color: isSelected ? "#fff" : "#111",
-                      border: "1px solid #888",
-                      cursor: disabled ? "not-allowed" : "pointer",
+                      width: 24,
+                      fontWeight: 700,
+                      fontSize: 13,
+                      color: "#4b5563",
+                      textAlign: "center",
+                      flexShrink: 0,
                     }}
                   >
-                    {seat.seat_row}
-                    {seat.seat_number} ({seat.type[0]})
-                  </button>
-                );
-              })}
+                    {rowLabel}
+                  </span>
+
+                  {rowSeats.map((seat) => {
+                    const isSelected = selectedSeats.some(
+                      (s) => s.seat_row === seat.seat_row && s.seat_number === seat.seat_number
+                    );
+                    const disabled = seat.booking_state !== "AVAILABLE";
+                    return (
+                      <button
+                        type="button"
+                        key={`${seat.seat_row}${seat.seat_number}`}
+                        disabled={disabled}
+                        onClick={() => toggleSeat(seat)}
+                        style={{
+                          minWidth: 64,
+                          padding: "6px 8px",
+                          backgroundColor: disabled ? "#ccc" : isSelected ? "#16a34a" : "#fff",
+                          color: isSelected ? "#fff" : "#111",
+                          border: "1px solid #888",
+                          cursor: disabled ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        {seat.seat_row}
+                        {seat.seat_number} ({seat.type[0]})
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -350,7 +416,7 @@ export default function BookingManager() {
 
         <div style={{ marginTop: 12 }}>
           <strong>Subtotal before discount: {estimatedSubtotal.toLocaleString()} VND</strong> (Final total
-          is computed automatically in MySQL)
+          is computed automatically)
         </div>
 
         <div className="form-actions">

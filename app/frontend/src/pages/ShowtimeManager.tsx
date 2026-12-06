@@ -233,7 +233,7 @@ export default function ShowtimeManager() {
     const trimmed = targetId.trim();
     if (trimmed === "" || !/^-?\d+$/.test(trimmed)) {
       setOccResult(null);
-      setOccError("Showtime ID must be an integer (e.g. 10, or -1 / 99999 to test SQL validation).");
+      setOccError("Showtime ID must be a valid integer.");
       return;
     }
 
@@ -275,10 +275,7 @@ export default function ShowtimeManager() {
         <div>
           <h1>Showtime management &amp; schedule list</h1>
           <p className="muted">
-            List search/filter/sort calls <code>sp_list_showtimes</code> (2.3); occupancy calls{" "}
-            <code>fn_room_occupancy_rate</code> (2.4); add/edit/delete calls{" "}
-            <code>sp_insert_showtime</code>, <code>sp_update_showtime</code> and{" "}
-            <code>sp_delete_showtime</code> (2.1).
+            Create, edit, delete, and monitor movie showtimes across cinemas.
           </p>
         </div>
       </header>
@@ -348,7 +345,7 @@ export default function ShowtimeManager() {
             {slot !== null && selectedMovie && (
               <span className={slot < selectedMovie.duration ? "hint-warn" : "muted"}>
                 Slot {slot} min · movie {selectedMovie.duration} min
-                {slot < selectedMovie.duration ? " · shorter than the movie (RB2)" : ""}
+                {slot < selectedMovie.duration ? " · shorter than the movie duration" : ""}
               </span>
             )}
           </div>
@@ -394,9 +391,7 @@ export default function ShowtimeManager() {
               <div>
                 <h2>Room Occupancy Checker</h2>
                 <p className="muted small">
-                  Calls MySQL function <code>fn_room_occupancy_rate(p_showtime_id)</code> using a cursor over{" "}
-                  <code>Seat</code>. Try <code>10</code> (33.33%), <code>12</code> (0%), or{" "}
-                  <code>-1</code> / <code>99999</code> for validation errors.
+                  Enter a showtime ID or click an occupancy badge in the table below to view seat utilization.
                 </p>
               </div>
               <form className="occ-form" onSubmit={handleOccupancySubmit} noValidate>
@@ -555,7 +550,7 @@ export default function ShowtimeManager() {
                               setOccInput(String(s.showtime_id));
                               void runOccupancyCheck(String(s.showtime_id));
                             }}
-                            title="Inspect via fn_room_occupancy_rate"
+                            title="Check occupancy details"
                           >
                             {s.occupancy_rate.toFixed(2)}%
                           </button>

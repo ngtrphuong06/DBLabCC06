@@ -43,7 +43,7 @@ export const createCombo = async ({ body }: { body: any }) => {
     status || "Available",
     Number(price),
   ]);
-  return { message: "Thêm combo thành công!" };
+  return { message: "Combo created successfully." };
 };
 
 export const updateCombo = async ({ params, body }: { params: { id: string }; body: any }) => {
@@ -56,10 +56,10 @@ export const updateCombo = async ({ params, body }: { params: { id: string }; bo
     status,
     Number(price),
   ]);
-  return { message: "Cập nhật combo thành công!" };
+  return { message: "Combo updated successfully." };
 };
 
 export const deleteCombo = async ({ params }: { params: { id: string } }) => {
   await pool.query("CALL sp_delete_combo(?)", [Number(params.id)]);
-  return { message: "Đã xóa combo thành công!" };
+  return { message: "Combo deleted successfully." };
 };

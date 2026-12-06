@@ -101,11 +101,53 @@ async function autoRefundExcessPayment(
 
   if (excessPaid > 0 && summary?.last_payment_type) {
     const refundCode = `REF-${refTag}-${bookingId}-${Date.now()}`;
-    await conn.query(
+    const [lastPayRows] = (await conn.query(
+      `SELECT payment_id, payment_type
+       FROM Payment
+       WHERE booking_id = ? AND payment_status = 'Success'
+       ORDER BY payment_time DESC, payment_id DESC
+       LIMIT 1`,
+      [bookingId]
+    )) as [Array<{ payment_id: number; payment_type: string }>, unknown];
+
+    const lastPayment = lastPayRows[0];
+    const paymentType = lastPayment?.payment_type ?? summary.last_payment_type;
+
+    const [insertRes] = (await conn.query(
       `INSERT INTO Payment (booking_id, amount, transaction_code, payment_status, payment_type)
        VALUES (?, ?, ?, 'Refunded', ?)`,
-      [bookingId, excessPaid, refundCode, summary.last_payment_type]
-    );
+      [bookingId, excessPaid, refundCode, paymentType]
+    )) as [{ insertId: number }, unknown];
+
+    const refundPaymentId = insertRes.insertId;
+
+    if (lastPayment?.payment_id && refundPaymentId) {
+      if (paymentType === "E_Wallet") {
+        await conn.query(
+          `INSERT INTO E_wallet_payment (payment_id, wallet_provider, phone_number)
+           SELECT ?, wallet_provider, phone_number
+           FROM E_wallet_payment
+           WHERE payment_id = ?`,
+          [refundPaymentId, lastPayment.payment_id]
+        );
+      } else if (paymentType === "Credit_Card") {
+        await conn.query(
+          `INSERT INTO Credit_card_payment (payment_id, card_number, card_holder_name, bank_name)
+           SELECT ?, card_number, card_holder_name, bank_name
+           FROM Credit_card_payment
+           WHERE payment_id = ?`,
+          [refundPaymentId, lastPayment.payment_id]
+        );
+      } else if (paymentType === "CGV_Giftcard") {
+        await conn.query(
+          `INSERT INTO CGV_giftcard_payment (payment_id, cgv_giftcard_id)
+           SELECT ?, cgv_giftcard_id
+           FROM CGV_giftcard_payment
+           WHERE payment_id = ?`,
+          [refundPaymentId, lastPayment.payment_id]
+        );
+      }
+    }
   }
 }
 
@@ -288,7 +330,7 @@ export const createFullBooking = async ({ body }: { body: any }) => {
     }
 
     await conn.commit();
-    return { message: `Tạo đơn đặt vé #${bookingId} thành công!`, booking_id: bookingId };
+    return { message: `Booking #${bookingId} created successfully.`, booking_id: bookingId };
   } catch (err) {
     await conn.rollback();
     throw err;
@@ -302,7 +344,7 @@ export const applyVoucherToBooking = async ({ params, body }: { params: { id: st
     Number(params.id),
     body.voucher_code || null,
   ]);
-  return { message: "Cập nhật voucher cho đơn đặt vé thành công!" };
+  return { message: "Booking voucher updated successfully." };
 };
 
 export const cancelTicket = async ({ params }: { params: { ticketId: string } }) => {
@@ -329,7 +371,7 @@ export const cancelTicket = async ({ params }: { params: { ticketId: string } })
     }
 
     await conn.commit();
-    return { message: "Đã hủy vé, tự động kiểm tra voucher và hoàn tiền phần chênh lệch (nếu có)!" };
+    return { message: "Ticket cancelled. Voucher eligibility checked and any difference refunded." };
   } catch (err) {
     await conn.rollback();
     throw err;
@@ -360,7 +402,7 @@ export const removeBookingCombo = async ({
     await autoRefundExcessPayment(conn, bookingId, `CB${comboId}`);
 
     await conn.commit();
-    return { message: "Đã hủy combo, tự động kiểm tra voucher và cập nhật lại tổng tiền!" };
+    return { message: "Combo removed. Voucher eligibility checked and booking total updated." };
   } catch (err) {
     await conn.rollback();
     throw err;

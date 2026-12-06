@@ -76,7 +76,7 @@ export const createVoucher = async ({ body }: { body: any }) => {
     account_id || null,
   ]);
 
-  return { message: "Tạo voucher thành công!" };
+  return { message: "Voucher created successfully." };
 };
 
 export const updateVoucher = async ({ params, body }: { params: { code: string }; body: any }) => {
@@ -102,10 +102,10 @@ export const updateVoucher = async ({ params, body }: { params: { code: string }
     account_id || null,
   ]);
 
-  return { message: "Cập nhật voucher thành công!" };
+  return { message: "Voucher updated successfully." };
 };
 
 export const deleteVoucher = async ({ params }: { params: { code: string } }) => {
   await pool.query("CALL sp_delete_voucher(?)", [params.code]);
-  return { message: "Đã xóa voucher thành công!" };
+  return { message: "Voucher deleted successfully." };
 };

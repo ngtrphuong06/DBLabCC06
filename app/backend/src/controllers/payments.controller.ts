@@ -80,7 +80,7 @@ export const createPayment = async ({ body }: { body: any }) => {
       cgv_giftcard_id || null,
     ]);
     await conn.commit();
-    return { message: "Ghi nhận thanh toán thành công!" };
+    return { message: "Payment recorded successfully." };
   } catch (err) {
     await conn.rollback();
     throw err;
@@ -91,10 +91,10 @@ export const createPayment = async ({ body }: { body: any }) => {
 
 export const refundPayment = async ({ params }: { params: { id: string } }) => {
   await pool.query("CALL sp_refund_payment(?)", [Number(params.id)]);
-  return { message: "Đã cập nhật trạng thái hoàn tiền (Refunded)!" };
+  return { message: "Payment status updated to Refunded." };
 };
 
 export const verifyBookingPayment = async ({ params }: { params: { bookingId: string } }) => {
   await pool.query("CALL sp_verify_booking_payment(?)", [Number(params.bookingId)]);
-  return { message: "Hợp lệ RB6: Tổng các khoản thanh toán khớp chính xác với tổng tiền Booking!" };
+  return { message: "Payment verified: Total payments match the booking total." };
 };

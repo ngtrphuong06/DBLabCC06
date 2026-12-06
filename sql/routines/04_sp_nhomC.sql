@@ -14,11 +14,11 @@ CREATE PROCEDURE sp_insert_voucher(
 )
 BEGIN
     IF p_voucher_code IS NULL OR TRIM(p_voucher_code) = '' THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nhập liệu: Mã voucher không được để trống.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: voucher code cannot be empty.';
     END IF;
 
     IF p_valid_from > p_valid_to THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi RB10: Ngày bắt đầu hiệu lực phải nhỏ hơn hoặc bằng ngày kết thúc.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: voucher start date must be on or before end date.';
     END IF;
 
     INSERT INTO Voucher (
@@ -43,11 +43,11 @@ CREATE PROCEDURE sp_update_voucher(
 )
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Voucher WHERE voucher_code = p_voucher_code) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Không tìm thấy mã voucher cần cập nhật.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Voucher not found: no voucher has the given code.';
     END IF;
 
     IF EXISTS (SELECT 1 FROM Booking WHERE voucher_code = p_voucher_code) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nghiệp vụ: Voucher này đã được sử dụng trong một đơn đặt vé, không thể chỉnh sửa.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Voucher violation: cannot edit a voucher already used in a booking.';
     END IF;
 
     UPDATE Voucher
@@ -63,11 +63,11 @@ END$$
 CREATE PROCEDURE sp_delete_voucher(IN p_voucher_code VARCHAR(30))
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Voucher WHERE voucher_code = p_voucher_code) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Mã voucher không tồn tại.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Voucher not found: no voucher has the given code.';
     END IF;
 
     IF EXISTS (SELECT 1 FROM Booking WHERE voucher_code = p_voucher_code) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi ràng buộc: Không thể xóa voucher đã được áp dụng cho Booking.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Voucher violation: cannot delete a voucher already applied to a booking.';
     END IF;
 
     DELETE FROM Voucher WHERE voucher_code = p_voucher_code;
@@ -85,11 +85,11 @@ CREATE PROCEDURE sp_insert_combo(
 )
 BEGIN
     IF p_name IS NULL OR TRIM(p_name) = '' THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nhập liệu: Tên combo không được để trống.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: combo name cannot be empty.';
     END IF;
 
     IF p_price IS NULL OR p_price < 0 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi RB15: Giá combo phải lớn hơn hoặc bằng 0.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: combo price must be greater than or equal to 0.';
     END IF;
 
     INSERT INTO Combo_item (name, description, image_url, status, price)
@@ -106,11 +106,11 @@ CREATE PROCEDURE sp_update_combo(
 )
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Combo_item WHERE combo_id = p_combo_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Không tìm thấy Combo cần cập nhật.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Combo not found: no combo has the given ID.';
     END IF;
 
     IF p_price IS NULL OR p_price < 0 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi RB15: Giá combo phải lớn hơn hoặc bằng 0.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: combo price must be greater than or equal to 0.';
     END IF;
 
     UPDATE Combo_item
@@ -125,11 +125,11 @@ END$$
 CREATE PROCEDURE sp_delete_combo(IN p_combo_id INT)
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Combo_item WHERE combo_id = p_combo_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Combo không tồn tại.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Combo not found: no combo has the given ID.';
     END IF;
 
     IF EXISTS (SELECT 1 FROM Combo_item_line WHERE combo_id = p_combo_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nghiệp vụ: Combo đã từng được mua trong đơn hàng. Hãy chuyển trạng thái sang Unavailable thay vì xóa.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Combo violation: combo is in existing orders; set status to Unavailable instead of deleting.';
     END IF;
 
     DELETE FROM Combo_item WHERE combo_id = p_combo_id;
@@ -145,16 +145,27 @@ CREATE PROCEDURE sp_create_booking(
     OUT p_booking_id       INT
 )
 BEGIN
+    DECLARE v_start_time DATETIME;
+    DECLARE v_book_time  DATETIME;
+
     IF NOT EXISTS (SELECT 1 FROM Customer WHERE account_id = p_account_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Khách hàng không tồn tại trong hệ thống.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Customer not found: no customer has the given ID.';
     END IF;
 
-    IF NOT EXISTS (SELECT 1 FROM Showtime WHERE showtime_id = p_showtime_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Suất chiếu không tồn tại.';
+    SET v_start_time = (SELECT start_time FROM Showtime WHERE showtime_id = p_showtime_id LIMIT 1);
+
+    IF v_start_time IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Showtime not found: no showtime has the given ID.';
+    END IF;
+
+    SET v_book_time = COALESCE(p_booking_datetime, NOW());
+
+    IF v_start_time <= v_book_time THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Booking violation: cannot book a showtime that has already started.';
     END IF;
 
     INSERT INTO Booking (booking_datetime, total_amount, account_id, showtime_id, voucher_code)
-    VALUES (COALESCE(p_booking_datetime, NOW()), 0.00, p_account_id, p_showtime_id, NULL);
+    VALUES (v_book_time, 0.00, p_account_id, p_showtime_id, NULL);
 
     SET p_booking_id = LAST_INSERT_ID();
 END$$
@@ -189,11 +200,11 @@ BEGIN
     WHERE combo_id = p_combo_id;
 
     IF v_price IS NULL THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Combo không tồn tại.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Combo not found: no combo has the given ID.';
     END IF;
 
     IF v_status <> 'Available' THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nghiệp vụ: Combo này hiện đang ngừng bán (Unavailable).';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Combo violation: this combo is currently unavailable.';
     END IF;
 
     INSERT INTO Combo_item_line (booking_id, combo_id, quantity, unit_price)
@@ -217,7 +228,7 @@ END$$
 CREATE PROCEDURE sp_cancel_ticket(IN p_ticket_id INT)
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Ticket WHERE ticket_id = p_ticket_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Vé không tồn tại.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ticket not found: no ticket has the given ID.';
     END IF;
 
     -- Đổi trạng thái sang Cancelled để nhả ghế (RB4) và tự trừ lại total_amount (RB5)
@@ -249,7 +260,7 @@ BEGIN
     DECLARE v_tx_code    VARCHAR(100);
 
     IF p_amount IS NULL OR p_amount <= 0 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nhập liệu: Số tiền thanh toán phải lớn hơn 0.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: payment amount must be greater than 0.';
     END IF;
 
     SET v_tx_code = COALESCE(NULLIF(TRIM(p_transaction_code), ''), CONCAT('TXN_', p_booking_id, '_', UNIX_TIMESTAMP(), '_', FLOOR(RAND() * 1000)));
@@ -262,33 +273,33 @@ BEGIN
 
     IF p_payment_type = 'Credit_Card' THEN
         IF p_card_number IS NULL OR p_card_holder_name IS NULL OR p_bank_name IS NULL THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nhập liệu: Vui lòng nhập đầy đủ số thẻ, tên chủ thẻ và ngân hàng.';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: card number, cardholder name, and bank are required.';
         END IF;
         INSERT INTO Credit_card_payment (payment_id, card_number, card_holder_name, bank_name)
         VALUES (v_payment_id, TRIM(p_card_number), TRIM(p_card_holder_name), TRIM(p_bank_name));
 
     ELSEIF p_payment_type = 'E_Wallet' THEN
         IF p_wallet_provider IS NULL OR p_phone_number IS NULL THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nhập liệu: Vui lòng chọn ví điện tử và nhập số điện thoại.';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: e-wallet provider and phone number are required.';
         END IF;
         INSERT INTO E_wallet_payment (payment_id, wallet_provider, phone_number)
         VALUES (v_payment_id, TRIM(p_wallet_provider), TRIM(p_phone_number));
 
     ELSEIF p_payment_type = 'CGV_Giftcard' THEN
         IF p_cgv_giftcard_id IS NULL THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nhập liệu: Vui lòng nhập mã thẻ quà tặng CGV Giftcard.';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: CGV Giftcard code is required.';
         END IF;
         INSERT INTO CGV_giftcard_payment (payment_id, cgv_giftcard_id, balance_used)
         VALUES (v_payment_id, TRIM(p_cgv_giftcard_id), p_amount);
     ELSE
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi nhập liệu: Phương thức thanh toán không hợp lệ.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid input: unsupported payment method.';
     END IF;
 END$$
 
 CREATE PROCEDURE sp_refund_payment(IN p_payment_id INT)
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Payment WHERE payment_id = p_payment_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lỗi: Không tìm thấy giao dịch thanh toán.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Payment not found: no payment has the given ID.';
     END IF;
 
     -- Theo RB6: Hoàn tiền chỉ đổi payment_status = 'Refunded', giữ nguyên amount
