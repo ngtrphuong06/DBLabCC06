@@ -46,8 +46,6 @@ CREATE TABLE Booking (
     CONSTRAINT chk_booking_total_amount
         CHECK (total_amount >= 0)
 );
-
--- 3. Bảng Ticket (RB15: giá vé >= 0, trạng thái hợp lệ)
 CREATE TABLE Ticket (
     ticket_id           INT             AUTO_INCREMENT PRIMARY KEY,
     price               DECIMAL(12, 2)  NOT NULL,
