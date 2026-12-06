@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { errorMessage } from "../services/api";
-import { voucherApi, type VoucherItem } from "../services/groupCApi";
+import { voucherApi, type VoucherItem } from "../services/GroupCapi";
 
 export default function VoucherManager() {
   const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
