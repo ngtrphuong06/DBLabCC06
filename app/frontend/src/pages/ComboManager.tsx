@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { errorMessage } from "../services/api";
-import { comboApi, type ComboItem } from "../services/groupCApi";
+import { comboApi, type ComboItem } from "../services/GroupCapi";
 
 export default function ComboManager() {
   const [combos, setCombos] = useState<ComboItem[]>([]);
