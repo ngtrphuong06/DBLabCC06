@@ -44,6 +44,7 @@ BEFORE UPDATE ON Ticket
 FOR EACH ROW
 BEGIN
     DECLARE v_showtime_room_id INT;
+    DECLARE v_seat_status VARCHAR(20);
 
     IF NEW.booking_id <> OLD.booking_id OR NEW.room_id <> OLD.room_id THEN
         SELECT s.room_id INTO v_showtime_room_id
@@ -54,6 +55,21 @@ BEGIN
         IF NEW.room_id <> v_showtime_room_id THEN
             SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Seat violation: The updated seat does not belong to this showtime room.';
+        END IF;
+    END IF;
+
+    IF NEW.room_id <> OLD.room_id
+       OR NEW.seat_row <> OLD.seat_row
+       OR NEW.seat_number <> OLD.seat_number THEN
+        SELECT status INTO v_seat_status
+        FROM Seat
+        WHERE room_id = NEW.room_id
+          AND seat_row = NEW.seat_row
+          AND seat_number = NEW.seat_number;
+
+        IF v_seat_status = 'Unavailable' THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Seat violation: The updated seat is currently unavailable.';
         END IF;
     END IF;
 END$$
@@ -120,7 +136,23 @@ BEGIN
     END IF;
 END$$
 
+CREATE TRIGGER trg_booking_check_showtime_upd
+BEFORE UPDATE ON Booking
+FOR EACH ROW
+BEGIN
+    DECLARE v_ticket_count INT DEFAULT 0;
 
+    IF NEW.showtime_id <> OLD.showtime_id THEN
+        SELECT COUNT(*) INTO v_ticket_count
+        FROM Ticket
+        WHERE booking_id = OLD.booking_id;
+
+        IF v_ticket_count > 0 THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Booking violation: Cannot change showtime_id of a booking that already has tickets.';
+        END IF;
+    END IF;
+END$$
 -- =====================================================================
 -- 3. TRIGGER RB7 (Mục 2.2.1): Điều kiện áp dụng Voucher trên Booking
 --    (Voucher trong hạn sử dụng, thuộc đúng khách hàng nếu đã gán chủ,
