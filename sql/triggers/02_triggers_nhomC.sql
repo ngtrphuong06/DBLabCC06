@@ -345,25 +345,41 @@ END$$
 
 -- =====================================================================
 -- 5. TRIGGER & THỦ TỤC KIỂM TRA RB6: Tổng payment khớp Booking.total_amount
---    - Trigger chặn tổng payment vượt quá total_amount khi thêm/sửa Payment
---    - Thủ tục sp_verify_booking_payment xác nhận tổng payment = total_amount
+--    - Phân biệt khoản thanh toán (Success) và khoản hoàn tiền (Refunded)
+--    - Cho phép ghi nhận giao dịch Refunded khi hủy vé/combo miễn không hoàn
+--      vượt quá số tiền đã thanh toán thành công
 -- =====================================================================
 CREATE TRIGGER trg_payment_check_not_exceed_ins
 BEFORE INSERT ON Payment
 FOR EACH ROW
 BEGIN
     DECLARE v_booking_total DECIMAL(12, 2);
-    DECLARE v_paid_so_far DECIMAL(12, 2);
+    DECLARE v_net_paid DECIMAL(12, 2);
+    DECLARE v_success_paid DECIMAL(12, 2);
+    DECLARE v_delta DECIMAL(12, 2);
 
     SELECT total_amount INTO v_booking_total
     FROM Booking
     WHERE booking_id = NEW.booking_id;
 
-    SELECT COALESCE(SUM(amount), 0.00) INTO v_paid_so_far
+    SELECT
+        COALESCE(SUM(CASE WHEN payment_status = 'Refunded' THEN -amount ELSE amount END), 0.00),
+        COALESCE(SUM(CASE WHEN payment_status = 'Success' THEN amount ELSE 0.00 END), 0.00)
+    INTO v_net_paid, v_success_paid
     FROM Payment
     WHERE booking_id = NEW.booking_id;
 
-    IF (v_paid_so_far + NEW.amount) > v_booking_total THEN
+    IF NEW.payment_status = 'Refunded' THEN
+        IF NEW.amount > v_success_paid THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Lỗi RB6: Số tiền hoàn lại vượt quá tổng tiền đã thanh toán thành công.';
+        END IF;
+        SET v_delta = -NEW.amount;
+    ELSE
+        SET v_delta = NEW.amount;
+    END IF;
+
+    IF (v_net_paid + v_delta) > v_booking_total THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Lỗi RB6: Tổng số tiền thanh toán vượt quá tổng tiền của Booking.';
     END IF;
@@ -374,18 +390,33 @@ BEFORE UPDATE ON Payment
 FOR EACH ROW
 BEGIN
     DECLARE v_booking_total DECIMAL(12, 2);
-    DECLARE v_paid_other DECIMAL(12, 2);
+    DECLARE v_net_paid_other DECIMAL(12, 2);
+    DECLARE v_success_paid_other DECIMAL(12, 2);
+    DECLARE v_delta DECIMAL(12, 2);
 
     SELECT total_amount INTO v_booking_total
     FROM Booking
     WHERE booking_id = NEW.booking_id;
 
-    SELECT COALESCE(SUM(amount), 0.00) INTO v_paid_other
+    SELECT
+        COALESCE(SUM(CASE WHEN payment_status = 'Refunded' THEN -amount ELSE amount END), 0.00),
+        COALESCE(SUM(CASE WHEN payment_status = 'Success' THEN amount ELSE 0.00 END), 0.00)
+    INTO v_net_paid_other, v_success_paid_other
     FROM Payment
     WHERE booking_id = NEW.booking_id
       AND payment_id <> OLD.payment_id;
 
-    IF (v_paid_other + NEW.amount) > v_booking_total THEN
+    IF NEW.payment_status = 'Refunded' THEN
+        IF NEW.amount > v_success_paid_other THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Lỗi RB6: Số tiền hoàn lại vượt quá tổng tiền đã thanh toán thành công.';
+        END IF;
+        SET v_delta = -NEW.amount;
+    ELSE
+        SET v_delta = NEW.amount;
+    END IF;
+
+    IF (v_net_paid_other + v_delta) > v_booking_total THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Lỗi RB6: Tổng số tiền thanh toán sau cập nhật vượt quá tổng tiền của Booking.';
     END IF;
@@ -400,7 +431,8 @@ BEGIN
     FROM Booking
     WHERE booking_id = p_booking_id;
 
-    SELECT COALESCE(SUM(amount), 0.00) INTO v_paid_total
+    SELECT COALESCE(SUM(CASE WHEN payment_status = 'Refunded' THEN -amount ELSE amount END), 0.00)
+    INTO v_paid_total
     FROM Payment
     WHERE booking_id = p_booking_id;
 
