@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import './App.css';
 import CustomerReportPage from './pages/CustomerReportPage';
 import ShowtimeManager from './pages/ShowtimeManager';
 import BookingManager from './pages/BookingManager';
