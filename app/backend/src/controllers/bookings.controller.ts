@@ -7,6 +7,16 @@ const SEAT_PRICES: Record<string, number> = {
   Sweetbox: 220000,
 };
 
+function parsePositiveInt(raw: string | undefined, label = "ID"): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    const err = new Error(`Invalid ${label}: "${raw ?? ""}".`) as Error & { statusCode?: number };
+    err.statusCode = 400;
+    throw err;
+  }
+  return n;
+}
+
 const PAID_AMOUNT_SQL = `
   COALESCE((
     SELECT SUM(
@@ -212,7 +222,7 @@ export const getBookings = async ({ query }: { query: Record<string, string | un
 };
 
 export const getBookingDetail = async ({ params }: { params: { id: string } }) => {
-  const bookingId = Number(params.id);
+  const bookingId = parsePositiveInt(params.id, "booking ID");
 
   const [[booking]] = await pool.query<RowDataPacket[]>(
     `SELECT b.*, ua.full_name AS customer_name, m.title AS movie_title,
@@ -268,7 +278,7 @@ export const getBookingDetail = async ({ params }: { params: { id: string } }) =
 };
 
 export const getShowtimeSeatMap = async ({ params }: { params: { id: string } }) => {
-  const showtimeId = Number(params.id);
+  const showtimeId = parsePositiveInt(params.id, "showtime ID");
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT
        seat.room_id,
@@ -373,7 +383,7 @@ export const createFullBooking = async ({ body }: { body: any }) => {
 };
 
 export const applyVoucherToBooking = async ({ params, body }: { params: { id: string }; body: any }) => {
-  const bookingId = Number(params.id);
+  const bookingId = parsePositiveInt(params.id, "booking ID");
 
   const [[payRow]] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(SUM(
@@ -401,7 +411,7 @@ export const applyVoucherToBooking = async ({ params, body }: { params: { id: st
 };
 
 export const cancelTicket = async ({ params }: { params: { ticketId: string } }) => {
-  const ticketId = Number(params.ticketId);
+  const ticketId = parsePositiveInt(params.ticketId, "ticket ID");
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -454,8 +464,8 @@ export const removeBookingCombo = async ({
 }: {
   params: { bookingId: string; comboId: string };
 }) => {
-  const bookingId = Number(params.bookingId);
-  const comboId = Number(params.comboId);
+  const bookingId = parsePositiveInt(params.bookingId, "booking ID");
+  const comboId = parsePositiveInt(params.comboId, "combo ID");
   const conn = await pool.getConnection();
 
   try {
