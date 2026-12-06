@@ -5,7 +5,7 @@ import {
   paymentApi,
   type BookingSummary,
   type PaymentRecord,
-} from "../services/groupCApi";
+} from "../services/GroupCapi";
 
 export default function PaymentManager() {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
