@@ -1,6 +1,12 @@
 import { pool } from "../config/db";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 
+const SEAT_PRICES: Record<string, number> = {
+  Standard: 90000,
+  VIP: 110000,
+  Sweetbox: 220000,
+};
+
 const PAID_AMOUNT_SQL = `
   COALESCE((
     SELECT SUM(
@@ -140,11 +146,11 @@ async function autoRefundExcessPayment(
         );
       } else if (paymentType === "CGV_Giftcard") {
         await conn.query(
-          `INSERT INTO CGV_giftcard_payment (payment_id, cgv_giftcard_id)
-           SELECT ?, cgv_giftcard_id
+          `INSERT INTO CGV_giftcard_payment (payment_id, cgv_giftcard_id, balance_used)
+           SELECT ?, cgv_giftcard_id, ?
            FROM CGV_giftcard_payment
            WHERE payment_id = ?`,
-          [refundPaymentId, lastPayment.payment_id]
+          [refundPaymentId, excessPaid, lastPayment.payment_id]
         );
       }
     }
@@ -221,6 +227,12 @@ export const getBookingDetail = async ({ params }: { params: { id: string } }) =
     [bookingId]
   );
 
+  if (!booking) {
+    const err = new Error(`Booking #${bookingId} not found.`) as Error & { statusCode?: number };
+    err.statusCode = 404;
+    throw err;
+  }
+
   const [tickets] = await pool.query<RowDataPacket[]>(
     `SELECT t.*, seat.type AS seat_type
      FROM Ticket t
@@ -290,6 +302,12 @@ export const getShowtimeSeatMap = async ({ params }: { params: { id: string } })
 export const createFullBooking = async ({ body }: { body: any }) => {
   const { account_id, showtime_id, booking_datetime, seats = [], combos = [], voucher_code } = body;
 
+  if (!Array.isArray(seats) || seats.length === 0) {
+    const err = new Error("At least one seat must be selected.") as Error & { statusCode?: number };
+    err.statusCode = 400;
+    throw err;
+  }
+
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -306,12 +324,27 @@ export const createFullBooking = async ({ body }: { body: any }) => {
     }
 
     for (const s of seats) {
+      const [[seatRow]] = await conn.query<RowDataPacket[]>(
+        `SELECT type FROM Seat WHERE room_id = ? AND seat_row = ? AND seat_number = ?`,
+        [Number(s.room_id), String(s.seat_row).trim().toUpperCase(), Number(s.seat_number)]
+      );
+
+      if (!seatRow) {
+        const err = new Error(
+          `Seat ${s.seat_row}${s.seat_number} does not exist in room ${s.room_id}.`
+        ) as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const serverPrice = SEAT_PRICES[String(seatRow.type)] ?? 100000;
+
       await conn.query("CALL sp_add_booking_ticket(?, ?, ?, ?, ?)", [
         bookingId,
         Number(s.room_id),
         s.seat_row,
         Number(s.seat_number),
-        Number(s.price),
+        serverPrice,
       ]);
     }
 
@@ -340,8 +373,28 @@ export const createFullBooking = async ({ body }: { body: any }) => {
 };
 
 export const applyVoucherToBooking = async ({ params, body }: { params: { id: string }; body: any }) => {
+  const bookingId = Number(params.id);
+
+  const [[payRow]] = await pool.query<RowDataPacket[]>(
+    `SELECT COALESCE(SUM(
+       CASE WHEN payment_status = 'Refunded' THEN -amount ELSE amount END
+     ), 0) AS net_paid
+     FROM Payment
+     WHERE booking_id = ?`,
+    [bookingId]
+  );
+
+  if (Number(payRow?.net_paid ?? 0) > 0) {
+    const err = new Error(
+      "Cannot change or remove voucher on a booking that already has payments."
+    ) as Error & { statusCode?: number; sqlState?: string };
+    err.statusCode = 400;
+    err.sqlState = "45000";
+    throw err;
+  }
+
   await pool.query("CALL sp_apply_booking_voucher(?, ?)", [
-    Number(params.id),
+    bookingId,
     body.voucher_code || null,
   ]);
   return { message: "Booking voucher updated successfully." };
@@ -354,9 +407,25 @@ export const cancelTicket = async ({ params }: { params: { ticketId: string } })
     await conn.beginTransaction();
 
     const [[ticketInfo]] = await conn.query<RowDataPacket[]>(
-      `SELECT booking_id FROM Ticket WHERE ticket_id = ?`,
+      `SELECT t.booking_id, s.start_time
+       FROM Ticket t
+       JOIN Booking b ON t.booking_id = b.booking_id
+       JOIN Showtime s ON b.showtime_id = s.showtime_id
+       WHERE t.ticket_id = ?`,
       [ticketId]
     );
+
+    if (
+      ticketInfo?.start_time &&
+      new Date(String(ticketInfo.start_time).replace(" ", "T")).getTime() <= Date.now()
+    ) {
+      const err = new Error(
+        "Cannot cancel ticket because the showtime has already started or passed."
+      ) as Error & { statusCode?: number; sqlState?: string };
+      err.statusCode = 400;
+      err.sqlState = "45000";
+      throw err;
+    }
 
     const bookingId = ticketInfo?.booking_id ? Number(ticketInfo.booking_id) : null;
 
@@ -391,6 +460,26 @@ export const removeBookingCombo = async ({
 
   try {
     await conn.beginTransaction();
+
+    const [[stInfo]] = await conn.query<RowDataPacket[]>(
+      `SELECT s.start_time
+       FROM Booking b
+       JOIN Showtime s ON b.showtime_id = s.showtime_id
+       WHERE b.booking_id = ?`,
+      [bookingId]
+    );
+
+    if (
+      stInfo?.start_time &&
+      new Date(String(stInfo.start_time).replace(" ", "T")).getTime() <= Date.now()
+    ) {
+      const err = new Error(
+        "Cannot cancel combo because the showtime has already started or passed."
+      ) as Error & { statusCode?: number; sqlState?: string };
+      err.statusCode = 400;
+      err.sqlState = "45000";
+      throw err;
+    }
 
     await autoDetachVoucherIfUnderMin(conn, bookingId, null, comboId);
 
