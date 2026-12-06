@@ -42,7 +42,7 @@ export default function BookingManager() {
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  
+
   const loadInitial = async () => {
     try {
       const [stRows, cbRows, custRows] = await Promise.all([
@@ -57,19 +57,21 @@ export default function BookingManager() {
       setErrorMsg(errorMessage(err));
     }
   };
+
   const handleRemoveCombo = async (comboId: number) => {
-  if (!detail) return;
-  setErrorMsg(null);
-  setSuccessMsg(null);
-  try {
-    const res = await bookingApi.removeCombo(detail.booking.booking_id, comboId);
-    setSuccessMsg(res.message);
-    await openBookingDetail(detail.booking.booking_id);
-    await loadBookings();
-  } catch (err) {
-    setErrorMsg(errorMessage(err));
-  }
-};
+    if (!detail) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await bookingApi.removeCombo(detail.booking.booking_id, comboId);
+      setSuccessMsg(res.message);
+      await openBookingDetail(detail.booking.booking_id);
+      await loadBookings();
+    } catch (err) {
+      setErrorMsg(errorMessage(err));
+    }
+  };
+
   const loadBookings = async () => {
     try {
       const rows = await bookingApi.list({ search, payment_state: paymentState, sort });
@@ -78,7 +80,7 @@ export default function BookingManager() {
       setErrorMsg(errorMessage(err));
     }
   };
-  
+
   const loadCustomerVouchers = useCallback(async (targetAccountId: string) => {
     if (!targetAccountId) {
       setAvailableVouchers([]);
@@ -239,7 +241,7 @@ export default function BookingManager() {
         row,
         list.sort((a, b) => a.seat_number - b.seat_number),
       ] as const);
-    }, [seatMap]);
+  }, [seatMap]);
 
   return (
     <div className="manager-container">
@@ -481,58 +483,75 @@ export default function BookingManager() {
         </tbody>
       </table>
 
-      {detail && (
-        <div className="detail-card" style={{ marginTop: 20, padding: 16, border: "1px solid #ccc" }}>
-          <h3>Booking #{detail.booking.booking_id} Details</h3>
-          <p>
-            Current Total Amount:{" "}
-            <strong>{Number(detail.booking.total_amount).toLocaleString()} VND</strong>
-          </p>
+      {detail && (() => {
+        const isShowtimeStarted = detail.booking.showtime_start
+          ? new Date(String(detail.booking.showtime_start).replace(" ", "T")).getTime() <= Date.now()
+          : false;
 
-          <div style={{ marginBottom: 12 }}>
-            <input
-              type="text"
-              placeholder="Enter or clear voucher code"
-              value={newVoucherInput}
-              onChange={(e) => setNewVoucherInput(e.target.value.toUpperCase())}
-            />
-            <button onClick={handleUpdateBookingVoucher}>Apply / Update Voucher</button>
-          </div>
+        return (
+          <div className="detail-card" style={{ marginTop: 20, padding: 16, border: "1px solid #ccc" }}>
+            <h3>Booking #{detail.booking.booking_id} Details</h3>
 
-          <h4>Tickets:</h4>
-          <ul>
-            {detail.tickets.map((t) => (
-              <li key={t.ticket_id}>
-                Seat {t.seat_row}
-                {t.seat_number} ({t.seat_type}) - {Number(t.price).toLocaleString()} VND - Status:{" "}
-                <strong>{t.status}</strong>{" "}
-                {t.status === "Valid" && (
-                  <button onClick={() => handleCancelTicket(t.ticket_id)}>Cancel Ticket</button>
-                )}
-              </li>
-            ))}
-          </ul>
+            {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
+            {successMsg && <div className="alert alert-success">{successMsg}</div>}
 
-          <h4>Combos:</h4>
-          {detail.combos.length === 0 ? (
-            <p>No combos in this booking.</p>
-          ) : (
+            <p>
+              Current Total Amount:{" "}
+              <strong>{Number(detail.booking.total_amount).toLocaleString()} VND</strong>
+            </p>
+            {isShowtimeStarted && (
+              <p style={{ color: "#b91c1c" }}>
+                Showtime has already started or passed; tickets and combos cannot be cancelled.
+              </p>
+            )}
+
+            <div style={{ marginBottom: 12 }}>
+              <input
+                type="text"
+                placeholder="Enter or clear voucher code"
+                value={newVoucherInput}
+                onChange={(e) => setNewVoucherInput(e.target.value.toUpperCase())}
+              />
+              <button onClick={handleUpdateBookingVoucher}>Apply / Update Voucher</button>
+            </div>
+
+            <h4>Tickets:</h4>
             <ul>
-              {detail.combos.map((c) => (
-                <li key={`${c.booking_id}-${c.combo_id}`}>
-                  {c.combo_name} × {c.quantity} ({Number(c.unit_price).toLocaleString()} VND) — Subtotal:{" "}
-                    <strong>{Number(c.subtotal).toLocaleString()} VND</strong>{" "}
-                  <button type="button" onClick={() => handleRemoveCombo(c.combo_id)}>
-                    Cancel Combo
-                  </button>
+              {detail.tickets.map((t) => (
+                <li key={t.ticket_id}>
+                  Seat {t.seat_row}
+                  {t.seat_number} ({t.seat_type}) - {Number(t.price).toLocaleString()} VND - Status:{" "}
+                  <strong>{t.status}</strong>{" "}
+                  {t.status === "Valid" && !isShowtimeStarted && (
+                    <button onClick={() => handleCancelTicket(t.ticket_id)}>Cancel Ticket</button>
+                  )}
                 </li>
               ))}
             </ul>
+
+            <h4>Combos:</h4>
+            {detail.combos.length === 0 ? (
+              <p>No combos in this booking.</p>
+            ) : (
+              <ul>
+                {detail.combos.map((c) => (
+                  <li key={`${c.booking_id}-${c.combo_id}`}>
+                    {c.combo_name} × {c.quantity} ({Number(c.unit_price).toLocaleString()} VND) — Subtotal:{" "}
+                    <strong>{Number(c.subtotal).toLocaleString()} VND</strong>{" "}
+                    {!isShowtimeStarted && (
+                      <button type="button" onClick={() => handleRemoveCombo(c.combo_id)}>
+                        Cancel Combo
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
 
-          <button onClick={() => setDetail(null)}>Close Details</button>
-        </div>
-      )}
+            <button onClick={() => setDetail(null)}>Close Details</button>
+          </div>
+        );
+      })()}
     </div>
   );
 }
